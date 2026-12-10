@@ -2,14 +2,20 @@ package com.jarvis.ai
 
 import android.app.ActivityManager
 import android.app.Application
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.jarvis.ai.apps.AppCatalog
+import com.jarvis.ai.apps.AppInfo
+import com.jarvis.ai.commands.Command
+import com.jarvis.ai.commands.CommandRouter
 import com.jarvis.ai.data.SettingsRepository
 import com.jarvis.ai.gemini.ChatTurn
 import com.jarvis.ai.gemini.GeminiClient
@@ -30,7 +36,7 @@ import java.util.Locale
 enum class InputMode { VOICE, TEXT }
 enum class CoreState { IDLE, LISTENING, PROCESSING, SPEAKING }
 enum class LogKind { USER, JARVIS, SYSTEM, PROCESSING, SUCCESS, ERROR }
-enum class Screen { MAIN, SETTINGS }
+enum class Screen { MAIN, SETTINGS, APPS }
 
 data class LogEntry(val id: Long, val time: String, val text: String, val kind: LogKind)
 
@@ -67,13 +73,17 @@ data class JarvisUiState(
     val voices: List<String> = emptyList(),
     val voiceName: String = "",
     val speechRate: Float = SettingsRepository.DEFAULT_RATE,
-    val sttLanguage: String = SettingsRepository.DEFAULT_STT
+    val sttLanguage: String = SettingsRepository.DEFAULT_STT,
+    val apps: List<AppInfo> = emptyList(),
+    val appSearch: String = "",
+    val pendingLaunch: AppInfo? = null
 )
 
 class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks {
 
     private val settings = SettingsRepository(app)
     private val voice = VoiceEngine(app, this)
+    private val catalog = AppCatalog(app)
 
     private val _state = MutableStateFlow(JarvisUiState())
     val state: StateFlow<JarvisUiState> = _state.asStateFlow()
@@ -131,6 +141,21 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
 
     fun setScreen(screen: Screen) = _state.update { it.copy(screen = screen) }
 
+    fun showApps() {
+        _state.update { it.copy(screen = Screen.APPS) }
+        viewModelScope.launch {
+            val list = catalog.apps()
+            _state.update { it.copy(apps = list) }
+        }
+    }
+
+    fun setAppSearch(text: String) = _state.update { it.copy(appSearch = text) }
+
+    fun launchFromList(app: AppInfo) {
+        _state.update { it.copy(screen = Screen.MAIN) }
+        launchApp(app)
+    }
+
     fun setMicPermission(granted: Boolean) {
         micGranted = granted
         if (!granted) addLog("Microphone permission denied. Voice input is unavailable.", LogKind.ERROR)
@@ -153,6 +178,16 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
     fun clearLog() {
         _state.update { it.copy(logs = emptyList()) }
         addLog("Command log cleared.", LogKind.SYSTEM)
+    }
+
+    fun confirmLaunch(yes: Boolean) {
+        val app = _state.value.pendingLaunch ?: return
+        _state.update { it.copy(pendingLaunch = null) }
+        if (yes) {
+            launchApp(app)
+        } else {
+            addLog("Cancelled opening ${app.label}.", LogKind.SYSTEM)
+        }
     }
 
     // ---------- Voice controls ----------
@@ -218,11 +253,14 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
 
     private fun speakNow(text: String) {
         val s = _state.value
-        if (!s.ttsReady) {
-            addLog("The voice engine is still starting.", LogKind.SYSTEM)
-            return
-        }
+        if (!s.ttsReady) return
         voice.speak(text, s.voiceName.takeIf { it.isNotBlank() }, s.speechRate)
+    }
+
+    /** Shows a JARVIS reply in the log and speaks it when in voice mode. */
+    private fun reply(text: String, kind: LogKind = LogKind.JARVIS) {
+        addLog(text, kind)
+        if (_state.value.inputMode == InputMode.VOICE) speakNow(text)
     }
 
     // ---------- VoiceCallbacks ----------
@@ -285,7 +323,7 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         }
     }
 
-    // ---------- Commands and Gemini ----------
+    // ---------- Commands ----------
 
     fun sendTextCommand() {
         val text = _state.value.textDraft.trim()
@@ -294,12 +332,31 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         submitCommand(text)
     }
 
+    /** Local commands (open apps, yes/no) are handled here; everything else goes to Gemini. */
     private fun submitCommand(text: String) {
         if (_state.value.busy) {
             addLog("JARVIS is still working on the last request.", LogKind.SYSTEM)
             return
         }
         addLog(text, LogKind.USER)
+
+        val pending = _state.value.pendingLaunch
+        when (val route = CommandRouter.parse(text)) {
+            is Command.Confirm -> if (pending != null) {
+                confirmLaunch(route.yes)
+                return
+            }
+            is Command.OpenApp -> {
+                if (pending != null) _state.update { it.copy(pendingLaunch = null) }
+                openApp(route.target)
+                return
+            }
+            is Command.None -> Unit
+        }
+        if (pending != null) {
+            _state.update { it.copy(pendingLaunch = null) }
+            addLog("Previous launch cancelled.", LogKind.SYSTEM)
+        }
 
         viewModelScope.launch {
             val key = settings.geminiKey.first()
@@ -317,8 +374,7 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
                 is GeminiResult.Success -> {
                     history.add(ChatTurn("model", result.text))
                     trimHistory()
-                    addLog(result.text, LogKind.JARVIS)
-                    if (_state.value.inputMode == InputMode.VOICE) speakNow(result.text)
+                    reply(result.text)
                 }
                 is GeminiResult.Failure -> {
                     if (history.isNotEmpty()) history.removeAt(history.lastIndex)
@@ -327,6 +383,59 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
             }
             setBusy(false, CoreState.IDLE)
         }
+    }
+
+    private fun openApp(target: String) {
+        viewModelScope.launch {
+            val app = catalog.findBest(target, catalog.apps())
+            if (app == null) {
+                if (target.contains("setting")) {
+                    openSystemSettings()
+                } else {
+                    reply("I couldn't find $target on this phone, or it is disabled.", LogKind.ERROR)
+                }
+                return@launch
+            }
+            if (CommandRouter.isSensitive(app.label)) {
+                _state.update { it.copy(pendingLaunch = app) }
+                reply("${app.label} is a sensitive app. Should I open it? Say yes or no, or tap a button.")
+                return@launch
+            }
+            launchApp(app)
+        }
+    }
+
+    private fun launchApp(app: AppInfo) {
+        reply("Opening ${app.label}.")
+        val intent = catalog.launchIntentFor(app.packageName)
+        if (intent == null) {
+            addLog("${app.label} cannot be opened. It may be disabled.", LogKind.ERROR)
+            return
+        }
+        try {
+            getApplication<Application>().startActivity(intent)
+            addLog("Launched ${app.label}.", LogKind.SUCCESS)
+        } catch (e: ActivityNotFoundException) {
+            addLog("Could not open ${app.label}.", LogKind.ERROR)
+        } catch (e: SecurityException) {
+            addLog("Android blocked opening ${app.label}.", LogKind.ERROR)
+        }
+    }
+
+    private fun openSystemSettings() {
+        reply("Opening Settings.")
+        try {
+            getApplication<Application>().startActivity(
+                Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            addLog("Launched Settings.", LogKind.SUCCESS)
+        } catch (e: ActivityNotFoundException) {
+            addLog("Could not open Settings.", LogKind.ERROR)
+        }
+    }
+
+    private fun setBusy(busy: Boolean, core: CoreState) {
+        _state.update { it.copy(busy = busy, coreState = core) }
     }
 
     // ---------- Settings actions ----------
@@ -374,10 +483,6 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
     }
 
     // ---------- Helpers ----------
-
-    private fun setBusy(busy: Boolean, core: CoreState) {
-        _state.update { it.copy(busy = busy, coreState = core) }
-    }
 
     private fun trimHistory() {
         while (history.size > MAX_HISTORY) {

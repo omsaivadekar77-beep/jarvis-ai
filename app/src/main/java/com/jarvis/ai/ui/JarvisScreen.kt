@@ -61,13 +61,14 @@ fun JarvisScreen(viewModel: JarvisViewModel) {
                 .padding(12.dp)
         ) {
             Header(
+                onApps = { if (ui.screen == Screen.APPS) viewModel.setScreen(Screen.MAIN) else viewModel.showApps() },
                 onSettings = {
                     viewModel.setScreen(if (ui.screen == Screen.SETTINGS) Screen.MAIN else Screen.SETTINGS)
                 }
             )
 
-            if (ui.screen == Screen.SETTINGS) {
-                SettingsScreen(
+            when (ui.screen) {
+                Screen.SETTINGS -> SettingsScreen(
                     ui = ui,
                     onKeyChange = viewModel::onKeyDraftChanged,
                     onModelChange = viewModel::onModelDraftChanged,
@@ -82,38 +83,57 @@ fun JarvisScreen(viewModel: JarvisViewModel) {
                     onBack = { viewModel.setScreen(Screen.MAIN) },
                     modifier = Modifier.weight(1f)
                 )
-            } else {
-                BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    val wide = maxWidth >= 720.dp
-                    if (wide) {
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CommandLogPanel(logs = ui.logs, modifier = Modifier.weight(1f).fillMaxSize())
-                            JarvisCore(state = ui.coreState, modifier = Modifier.weight(1.4f).fillMaxSize())
-                            SystemStatusPanel(status = ui.status, modifier = Modifier.weight(1f).fillMaxSize())
-                        }
-                    } else {
-                        CompactLayout(ui.logs, ui.coreState, ui.status)
-                    }
-                }
 
-                BottomBar(
-                    mode = ui.inputMode,
-                    coreState = ui.coreState,
-                    textDraft = ui.textDraft,
-                    partialText = ui.partialText,
-                    speaking = ui.speaking,
-                    continuous = ui.continuous,
-                    onModeChange = viewModel::setInputMode,
-                    onTextChange = viewModel::onTextDraftChanged,
-                    onSend = viewModel::sendTextCommand,
-                    onMicPressed = viewModel::onMicPressed,
-                    onStopSpeaking = viewModel::onStopSpeaking,
-                    onToggleContinuous = viewModel::toggleContinuous,
-                    onClearLog = viewModel::clearLog
+                Screen.APPS -> AppsScreen(
+                    apps = ui.apps,
+                    search = ui.appSearch,
+                    onSearch = viewModel::setAppSearch,
+                    onLaunch = viewModel::launchFromList,
+                    onBack = { viewModel.setScreen(Screen.MAIN) },
+                    modifier = Modifier.weight(1f)
                 )
+
+                Screen.MAIN -> {
+                    BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        val wide = maxWidth >= 720.dp
+                        if (wide) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CommandLogPanel(logs = ui.logs, modifier = Modifier.weight(1f).fillMaxSize())
+                                JarvisCore(state = ui.coreState, modifier = Modifier.weight(1.4f).fillMaxSize())
+                                SystemStatusPanel(status = ui.status, modifier = Modifier.weight(1f).fillMaxSize())
+                            }
+                        } else {
+                            CompactLayout(ui.logs, ui.coreState, ui.status)
+                        }
+                    }
+
+                    ui.pendingLaunch?.let { app ->
+                        ConfirmBar(
+                            appLabel = app.label,
+                            onYes = { viewModel.confirmLaunch(true) },
+                            onNo = { viewModel.confirmLaunch(false) }
+                        )
+                    }
+
+                    BottomBar(
+                        mode = ui.inputMode,
+                        coreState = ui.coreState,
+                        textDraft = ui.textDraft,
+                        partialText = ui.partialText,
+                        speaking = ui.speaking,
+                        continuous = ui.continuous,
+                        onModeChange = viewModel::setInputMode,
+                        onTextChange = viewModel::onTextDraftChanged,
+                        onSend = viewModel::sendTextCommand,
+                        onMicPressed = viewModel::onMicPressed,
+                        onStopSpeaking = viewModel::onStopSpeaking,
+                        onToggleContinuous = viewModel::toggleContinuous,
+                        onClearLog = viewModel::clearLog
+                    )
+                }
             }
         }
     }
@@ -148,7 +168,7 @@ private fun CompactLayout(logs: List<LogEntry>, coreState: CoreState, status: Sy
 }
 
 @Composable
-private fun Header(onSettings: () -> Unit) {
+private fun Header(onApps: () -> Unit, onSettings: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -158,18 +178,20 @@ private fun Header(onSettings: () -> Unit) {
             text = "J.A.R.V.I.S.",
             color = JarvisColors.ElectricBlue,
             fontFamily = FontFamily.Monospace,
-            fontSize = 20.sp,
-            letterSpacing = 4.sp
+            fontSize = 18.sp,
+            letterSpacing = 3.sp
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "● ONLINE",
+                text = "●",
                 color = JarvisColors.Success,
-                fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp
             )
+            TextButton(onClick = onApps) {
+                Text("APPS", color = JarvisColors.ElectricBlue, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+            }
             TextButton(onClick = onSettings) {
-                Text("SETTINGS", color = JarvisColors.ElectricBlue, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                Text("SETTINGS", color = JarvisColors.ElectricBlue, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             }
         }
     }

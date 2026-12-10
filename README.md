@@ -1,14 +1,14 @@
-# JARVIS AI: Stage 3
+# JARVIS AI: Stage 4
 
-Stage 1 (holographic interface), Stage 2 (Gemini brain, Settings, session memory), plus voice:
-- Speech to text with Android SpeechRecognizer (English India, English US, Hindi, Marathi)
-- Text to speech with TextToSpeech, using any installed voice you choose in Settings
-- Speed control, TEST VOICE, STOP button while JARVIS is speaking
-- CONVO ON/OFF: after each reply JARVIS starts listening again automatically
-- Live caption of what you are saying; core animates for listening, thinking and speaking
-- Speech errors are explained in the log; continuous mode retries silence up to 3 times
+Stages 1 to 3 plus Android app launching:
+- Finds launchable apps on the phone (no broad "all packages" permission needed)
+- Commands: "Open YouTube", "Launch Minecraft", "Jarvis, open my calculator", "Chrome kholo" (Hindi), "Chrome ughada" (Marathi)
+- Name matching handles partial names, for example "calc" finds Calculator
+- JARVIS says what it is about to open before opening it
+- Banking, payment and crypto apps need a CONFIRM or CANCEL, or a spoken yes or no
+- APPS screen with search: tap any app to open it
+- Missing or disabled apps give a clear message instead of crashing
+- "Open Settings" falls back to Android Settings if no app matches
 
-Speech recognition needs the Google app and internet on most phones.
-Text to speech needs a speech engine such as Google Text-to-speech.
-
-Still to come: app launching (Stage 4), Termux (Stage 5), app builder (Stage 6), memory and settings polish (Stage 7).
+Not included: uninstalling apps, changing system settings, or any action beyond opening apps.
+Those are planned with the approval system in later stages.
