@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jarvis.ai.CoreState
 import com.jarvis.ai.JarvisViewModel
 import com.jarvis.ai.LogEntry
 import com.jarvis.ai.Screen
@@ -74,6 +75,10 @@ fun JarvisScreen(viewModel: JarvisViewModel) {
                     onRemoveKey = viewModel::removeKey,
                     onTest = viewModel::testConnection,
                     onClearMemory = viewModel::clearMemory,
+                    onVoiceSelect = viewModel::selectVoice,
+                    onRateChange = viewModel::setSpeechRate,
+                    onLanguageSelect = viewModel::selectSttLanguage,
+                    onTestVoice = viewModel::testVoice,
                     onBack = { viewModel.setScreen(Screen.MAIN) },
                     modifier = Modifier.weight(1f)
                 )
@@ -98,10 +103,15 @@ fun JarvisScreen(viewModel: JarvisViewModel) {
                     mode = ui.inputMode,
                     coreState = ui.coreState,
                     textDraft = ui.textDraft,
+                    partialText = ui.partialText,
+                    speaking = ui.speaking,
+                    continuous = ui.continuous,
                     onModeChange = viewModel::setInputMode,
                     onTextChange = viewModel::onTextDraftChanged,
                     onSend = viewModel::sendTextCommand,
                     onMicPressed = viewModel::onMicPressed,
+                    onStopSpeaking = viewModel::onStopSpeaking,
+                    onToggleContinuous = viewModel::toggleContinuous,
                     onClearLog = viewModel::clearLog
                 )
             }
@@ -111,7 +121,7 @@ fun JarvisScreen(viewModel: JarvisViewModel) {
 
 /** Small-screen layout: the core stays visible, log and status become tabs. */
 @Composable
-private fun CompactLayout(logs: List<LogEntry>, coreState: com.jarvis.ai.CoreState, status: SystemStatus) {
+private fun CompactLayout(logs: List<LogEntry>, coreState: CoreState, status: SystemStatus) {
     var tab by remember { mutableIntStateOf(0) }
     Column(modifier = Modifier.fillMaxSize()) {
         JarvisCore(state = coreState, modifier = Modifier.fillMaxWidth().height(240.dp))

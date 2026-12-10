@@ -1,17 +1,14 @@
-# JARVIS AI: Stage 2
+# JARVIS AI: Stage 3
 
-Stage 1 (holographic interface) plus:
-- Gemini brain via the official REST API (text chat)
-- Settings screen: paste your Gemini API key, choose a model, test the connection
-- Session memory: the last 20 turns are sent with each request; clear it from Settings
-- Errors handled: no key, no internet, timeouts, invalid key, rate limit, empty replies
+Stage 1 (holographic interface), Stage 2 (Gemini brain, Settings, session memory), plus voice:
+- Speech to text with Android SpeechRecognizer (English India, English US, Hindi, Marathi)
+- Text to speech with TextToSpeech, using any installed voice you choose in Settings
+- Speed control, TEST VOICE, STOP button while JARVIS is speaking
+- CONVO ON/OFF: after each reply JARVIS starts listening again automatically
+- Live caption of what you are saying; core animates for listening, thinking and speaking
+- Speech errors are explained in the log; continuous mode retries silence up to 3 times
 
-Still to come: voice input and speech (Stage 3), app launching (Stage 4),
-Termux (Stage 5), app builder (Stage 6), persistent memory and settings (Stage 7).
+Speech recognition needs the Google app and internet on most phones.
+Text to speech needs a speech engine such as Google Text-to-speech.
 
-## Gemini setup
-1. Open aistudio.google.com/apikey and create a key.
-2. In JARVIS, tap SETTINGS, paste the key, tap SAVE, then TEST.
-3. If you see "Model not found", change the model name to one listed in Google AI Studio.
-
-The key is saved in app-private storage on the phone only. It is never written into the APK or this project.
+Still to come: app launching (Stage 4), Termux (Stage 5), app builder (Stage 6), memory and settings polish (Stage 7).

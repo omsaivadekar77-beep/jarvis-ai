@@ -1,13 +1,13 @@
 package com.jarvis.ai.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,18 +17,21 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.ai.CoreState
@@ -40,10 +43,15 @@ fun BottomBar(
     mode: InputMode,
     coreState: CoreState,
     textDraft: String,
+    partialText: String,
+    speaking: Boolean,
+    continuous: Boolean,
     onModeChange: (InputMode) -> Unit,
     onTextChange: (String) -> Unit,
     onSend: () -> Unit,
     onMicPressed: () -> Unit,
+    onStopSpeaking: () -> Unit,
+    onToggleContinuous: () -> Unit,
     onClearLog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -52,10 +60,33 @@ fun BottomBar(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (partialText.isNotBlank()) {
+            Text(
+                text = partialText,
+                color = JarvisColors.IceBlue,
+                fontFamily = FontFamily.Monospace,
+                fontStyle = FontStyle.Italic,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         if (mode == InputMode.VOICE) {
             MicButton(active = coreState == CoreState.LISTENING, onClick = onMicPressed)
+            Text(
+                text = when (coreState) {
+                    CoreState.LISTENING -> "LISTENING..."
+                    CoreState.PROCESSING -> "THINKING..."
+                    CoreState.SPEAKING -> "SPEAKING"
+                    CoreState.IDLE -> "TAP TO SPEAK"
+                },
+                color = JarvisColors.TextDim,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp
+            )
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -74,7 +105,7 @@ fun BottomBar(
                 )
                 OutlinedButton(
                     onClick = onSend,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, JarvisColors.ElectricBlue)
+                    border = BorderStroke(1.dp, JarvisColors.ElectricBlue)
                 ) {
                     Text("SEND", color = JarvisColors.ElectricBlue, fontFamily = FontFamily.Monospace)
                 }
@@ -83,23 +114,47 @@ fun BottomBar(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(onClick = onClearLog) {
-                Text("CLEAR LOG", color = JarvisColors.TextDim, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                Text("CLEAR", color = JarvisColors.TextDim, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+            }
+            if (mode == InputMode.VOICE) {
+                OutlinedButton(
+                    onClick = onToggleContinuous,
+                    border = BorderStroke(
+                        1.dp,
+                        if (continuous) JarvisColors.Success else JarvisColors.TextDim
+                    )
+                ) {
+                    Text(
+                        text = if (continuous) "CONVO ON" else "CONVO OFF",
+                        color = if (continuous) JarvisColors.Success else JarvisColors.TextDim,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+            if (speaking) {
+                OutlinedButton(
+                    onClick = onStopSpeaking,
+                    border = BorderStroke(1.dp, JarvisColors.Error)
+                ) {
+                    Text("STOP", color = JarvisColors.Error, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                }
             }
             OutlinedButton(
                 onClick = {
                     onModeChange(if (mode == InputMode.VOICE) InputMode.TEXT else InputMode.VOICE)
                 },
-                border = androidx.compose.foundation.BorderStroke(1.dp, JarvisColors.ElectricBlue.copy(alpha = 0.6f))
+                border = BorderStroke(1.dp, JarvisColors.ElectricBlue.copy(alpha = 0.6f))
             ) {
                 Text(
-                    text = if (mode == InputMode.VOICE) "SWITCH TO TEXT" else "SWITCH TO VOICE",
+                    text = if (mode == InputMode.VOICE) "TEXT" else "VOICE",
                     color = JarvisColors.ElectricBlue,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp
+                    fontSize = 11.sp
                 )
             }
         }
@@ -108,7 +163,7 @@ fun BottomBar(
 
 @Composable
 private fun MicButton(active: Boolean, onClick: () -> Unit) {
-    val ring = if (active) JarvisColors.IceBlue else JarvisColors.ElectricBlue
+    val ring: Color = if (active) JarvisColors.IceBlue else JarvisColors.ElectricBlue
     Box(
         modifier = Modifier
             .size(84.dp)
@@ -121,7 +176,7 @@ private fun MicButton(active: Boolean, onClick: () -> Unit) {
     ) {
         Icon(
             imageVector = Icons.Filled.Mic,
-            contentDescription = "Activate voice",
+            contentDescription = "Speak to JARVIS",
             tint = ring,
             modifier = Modifier.size(36.dp)
         )

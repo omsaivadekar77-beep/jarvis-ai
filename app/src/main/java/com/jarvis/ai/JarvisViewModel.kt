@@ -14,6 +14,8 @@ import com.jarvis.ai.data.SettingsRepository
 import com.jarvis.ai.gemini.ChatTurn
 import com.jarvis.ai.gemini.GeminiClient
 import com.jarvis.ai.gemini.GeminiResult
+import com.jarvis.ai.voice.VoiceCallbacks
+import com.jarvis.ai.voice.VoiceEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,7 +44,7 @@ data class SystemStatus(
     val micGranted: Boolean = false,
     val geminiStatus: String = "Not configured",
     val termuxStatus: String = "Not connected",
-    val voiceStatus: String = "Pending (Stage 3)"
+    val voiceStatus: String = "Starting"
 )
 
 data class JarvisUiState(
@@ -52,23 +54,34 @@ data class JarvisUiState(
     val logs: List<LogEntry> = emptyList(),
     val status: SystemStatus = SystemStatus(),
     val textDraft: String = "",
+    val partialText: String = "",
+    val listening: Boolean = false,
+    val speaking: Boolean = false,
+    val busy: Boolean = false,
+    val continuous: Boolean = false,
     val keySaved: Boolean = false,
     val keyHint: String = "",
     val keyDraft: String = "",
     val modelDraft: String = SettingsRepository.DEFAULT_MODEL,
-    val busy: Boolean = false
+    val ttsReady: Boolean = false,
+    val voices: List<String> = emptyList(),
+    val voiceName: String = "",
+    val speechRate: Float = SettingsRepository.DEFAULT_RATE,
+    val sttLanguage: String = SettingsRepository.DEFAULT_STT
 )
 
-class JarvisViewModel(app: Application) : AndroidViewModel(app) {
+class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks {
 
     private val settings = SettingsRepository(app)
+    private val voice = VoiceEngine(app, this)
+
     private val _state = MutableStateFlow(JarvisUiState())
     val state: StateFlow<JarvisUiState> = _state.asStateFlow()
 
-    /** Session memory: the last turns of conversation sent to Gemini. Cleared on request. */
     private val history = mutableListOf<ChatTurn>()
     private var nextId = 0L
     private var micGranted = false
+    private var voiceRetries = 0
 
     init {
         addLog("JARVIS online. How may I assist you?", LogKind.JARVIS)
@@ -83,14 +96,38 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(modelDraft = model) }
         }
         viewModelScope.launch {
+            settings.voiceName.collect { name -> _state.update { it.copy(voiceName = name) } }
+        }
+        viewModelScope.launch {
+            settings.speechRate.collect { rate -> _state.update { it.copy(speechRate = rate) } }
+        }
+        viewModelScope.launch {
+            settings.sttLanguage.collect { tag -> _state.update { it.copy(sttLanguage = tag) } }
+        }
+        viewModelScope.launch {
+            settings.continuous.collect { on -> _state.update { it.copy(continuous = on) } }
+        }
+        viewModelScope.launch {
             while (true) {
                 _state.update { current ->
-                    current.copy(status = readSystemStatus(if (current.keySaved) "Key saved" else "Not configured"))
+                    current.copy(
+                        status = readSystemStatus(
+                            geminiLabel = if (current.keySaved) "Key saved" else "Not configured",
+                            voiceLabel = when {
+                                current.speaking -> "Speaking"
+                                current.listening -> "Listening"
+                                current.ttsReady -> "Ready"
+                                else -> "Starting"
+                            }
+                        )
+                    )
                 }
                 delay(3000)
             }
         }
     }
+
+    // ---------- Screen and input controls ----------
 
     fun setScreen(screen: Screen) = _state.update { it.copy(screen = screen) }
 
@@ -99,7 +136,13 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
         if (!granted) addLog("Microphone permission denied. Voice input is unavailable.", LogKind.ERROR)
     }
 
-    fun setInputMode(mode: InputMode) = _state.update { it.copy(inputMode = mode) }
+    fun setInputMode(mode: InputMode) {
+        if (mode == InputMode.TEXT) {
+            voice.stopListening()
+            stopSpeakingNow()
+        }
+        _state.update { it.copy(inputMode = mode) }
+    }
 
     fun onTextDraftChanged(text: String) = _state.update { it.copy(textDraft = text) }
 
@@ -107,25 +150,155 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onModelDraftChanged(text: String) = _state.update { it.copy(modelDraft = text) }
 
+    fun clearLog() {
+        _state.update { it.copy(logs = emptyList()) }
+        addLog("Command log cleared.", LogKind.SYSTEM)
+    }
+
+    // ---------- Voice controls ----------
+
     fun onMicPressed() {
+        val s = _state.value
         if (!micGranted) {
             addLog("Cannot listen: grant microphone permission first.", LogKind.ERROR)
             return
         }
-        // Speech recognition arrives in Stage 3.
-        _state.update { it.copy(coreState = CoreState.LISTENING) }
-        addLog("Voice input arrives in Stage 3. Please use TEXT mode for now.", LogKind.SYSTEM)
-        viewModelScope.launch {
-            delay(2000)
-            _state.update { if (it.busy) it else it.copy(coreState = CoreState.IDLE) }
+        if (s.listening) {
+            voice.stopListening()
+            return
+        }
+        if (s.speaking) stopSpeakingNow()
+        if (s.busy) return
+        voiceRetries = 0
+        startVoiceListening()
+    }
+
+    fun onStopSpeaking() = stopSpeakingNow()
+
+    fun toggleContinuous() {
+        val on = !_state.value.continuous
+        viewModelScope.launch { settings.saveContinuous(on) }
+        addLog(if (on) "Continuous conversation on." else "Continuous conversation off.", LogKind.SYSTEM)
+        if (on && _state.value.inputMode == InputMode.VOICE && !_state.value.listening &&
+            !_state.value.speaking && !_state.value.busy
+        ) {
+            startVoiceListening()
         }
     }
 
-    fun sendTextCommand() {
+    fun selectVoice(name: String) {
+        viewModelScope.launch { settings.saveVoice(name) }
+    }
+
+    fun setSpeechRate(rate: Float) {
+        _state.update { it.copy(speechRate = rate) }
+        viewModelScope.launch { settings.saveRate(rate) }
+    }
+
+    fun selectSttLanguage(tag: String) {
+        viewModelScope.launch { settings.saveSttLanguage(tag) }
+    }
+
+    fun testVoice() {
+        speakNow("JARVIS voice check. All systems are ready.")
+    }
+
+    private fun startVoiceListening() {
+        if (!micGranted) return
+        _state.update { it.copy(listening = true, coreState = CoreState.LISTENING, partialText = "") }
+        voice.startListening(_state.value.sttLanguage)
+    }
+
+    private fun stopSpeakingNow() {
+        voice.stopSpeaking()
+        _state.update {
+            it.copy(speaking = false, coreState = if (it.busy) CoreState.PROCESSING else CoreState.IDLE)
+        }
+    }
+
+    private fun speakNow(text: String) {
         val s = _state.value
-        val text = s.textDraft.trim()
-        if (text.isEmpty() || s.busy) return
+        if (!s.ttsReady) {
+            addLog("The voice engine is still starting.", LogKind.SYSTEM)
+            return
+        }
+        voice.speak(text, s.voiceName.takeIf { it.isNotBlank() }, s.speechRate)
+    }
+
+    // ---------- VoiceCallbacks ----------
+
+    override fun onTtsReady() {
+        _state.update {
+            it.copy(ttsReady = true, voices = voice.voiceNames(VOICE_LANGUAGES))
+        }
+    }
+
+    override fun onTtsFailed(message: String) {
+        addLog(message, LogKind.ERROR)
+    }
+
+    override fun onListeningStarted() {
+        _state.update { it.copy(listening = true, coreState = CoreState.LISTENING) }
+    }
+
+    override fun onPartialText(text: String) {
+        _state.update { it.copy(partialText = text) }
+    }
+
+    override fun onFinalText(text: String) {
+        voiceRetries = 0
+        _state.update { it.copy(listening = false, partialText = "") }
+        submitCommand(text)
+    }
+
+    override fun onListenError(message: String, recoverable: Boolean) {
+        _state.update { it.copy(listening = false, partialText = "") }
+        val s = _state.value
+        if (recoverable && s.continuous && s.inputMode == InputMode.VOICE && voiceRetries < 3) {
+            voiceRetries++
+            startVoiceListening()
+            return
+        }
+        addLog(message, if (recoverable) LogKind.SYSTEM else LogKind.ERROR)
+        if (recoverable && s.continuous) {
+            voiceRetries = 0
+            addLog("Conversation paused. Tap the mic to continue.", LogKind.SYSTEM)
+        }
+        _state.update {
+            if (!it.busy && !it.speaking) it.copy(coreState = CoreState.IDLE) else it
+        }
+    }
+
+    override fun onSpeakingStarted() {
+        _state.update { it.copy(speaking = true, coreState = CoreState.SPEAKING) }
+    }
+
+    override fun onSpeakingFinished() {
+        // Guard: the engine can report "finished" after we already stopped speaking.
+        if (!_state.value.speaking) return
+        _state.update {
+            it.copy(speaking = false, coreState = if (it.busy) CoreState.PROCESSING else CoreState.IDLE)
+        }
+        val s = _state.value
+        if (s.continuous && s.inputMode == InputMode.VOICE && !s.busy && !s.listening) {
+            startVoiceListening()
+        }
+    }
+
+    // ---------- Commands and Gemini ----------
+
+    fun sendTextCommand() {
+        val text = _state.value.textDraft.trim()
+        if (text.isEmpty()) return
         _state.update { it.copy(textDraft = "") }
+        submitCommand(text)
+    }
+
+    private fun submitCommand(text: String) {
+        if (_state.value.busy) {
+            addLog("JARVIS is still working on the last request.", LogKind.SYSTEM)
+            return
+        }
         addLog(text, LogKind.USER)
 
         viewModelScope.launch {
@@ -145,9 +318,9 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
                     history.add(ChatTurn("model", result.text))
                     trimHistory()
                     addLog(result.text, LogKind.JARVIS)
+                    if (_state.value.inputMode == InputMode.VOICE) speakNow(result.text)
                 }
                 is GeminiResult.Failure -> {
-                    // Remove the unanswered question so a retry starts clean.
                     if (history.isNotEmpty()) history.removeAt(history.lastIndex)
                     addLog(result.message, LogKind.ERROR)
                 }
@@ -155,6 +328,8 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
             setBusy(false, CoreState.IDLE)
         }
     }
+
+    // ---------- Settings actions ----------
 
     fun saveSettings() {
         viewModelScope.launch {
@@ -183,11 +358,9 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
             }
             setBusy(true, CoreState.PROCESSING)
             addLog("Testing Gemini connection...", LogKind.PROCESSING)
-            val result = GeminiClient.generate(
-                key, model,
-                listOf(ChatTurn("user", "Reply with exactly: JARVIS link confirmed."))
-            )
-            when (result) {
+            when (val result = GeminiClient.generate(
+                key, model, listOf(ChatTurn("user", "Reply with exactly: JARVIS link confirmed."))
+            )) {
                 is GeminiResult.Success -> addLog("Gemini connected: ${result.text}", LogKind.SUCCESS)
                 is GeminiResult.Failure -> addLog(result.message, LogKind.ERROR)
             }
@@ -200,10 +373,7 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
         addLog("Conversation memory cleared.", LogKind.SYSTEM)
     }
 
-    fun clearLog() {
-        _state.update { it.copy(logs = emptyList()) }
-        addLog("Command log cleared.", LogKind.SYSTEM)
-    }
+    // ---------- Helpers ----------
 
     private fun setBusy(busy: Boolean, core: CoreState) {
         _state.update { it.copy(busy = busy, coreState = core) }
@@ -229,7 +399,7 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
         else -> "••••" + key.takeLast(4)
     }
 
-    private fun readSystemStatus(geminiLabel: String): SystemStatus {
+    private fun readSystemStatus(geminiLabel: String, voiceLabel: String): SystemStatus {
         val ctx = getApplication<Application>()
 
         val battery = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -267,11 +437,17 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
             micGranted = micGranted,
             geminiStatus = geminiLabel,
             termuxStatus = "Not connected",
-            voiceStatus = "Pending (Stage 3)"
+            voiceStatus = voiceLabel
         )
+    }
+
+    override fun onCleared() {
+        voice.release()
+        super.onCleared()
     }
 
     companion object {
         private const val MAX_HISTORY = 20
+        private val VOICE_LANGUAGES = setOf("en", "hi", "mr")
     }
 }
