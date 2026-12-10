@@ -3,10 +3,8 @@ package com.jarvis.ai.ui.panels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,7 +25,6 @@ import com.jarvis.ai.LogKind
 import com.jarvis.ai.SystemStatus
 import com.jarvis.ai.ui.theme.JarvisColors
 
-/** Shared glassmorphism container used by all panels. */
 @Composable
 fun GlassPanel(
     title: String,
@@ -66,6 +64,7 @@ fun CommandLogPanel(logs: List<LogEntry>, modifier: Modifier = Modifier) {
             items(logs, key = { it.id }) { entry ->
                 val color = when (entry.kind) {
                     LogKind.USER -> JarvisColors.TextPrimary
+                    LogKind.JARVIS -> JarvisColors.IceBlue
                     LogKind.SYSTEM -> JarvisColors.TextDim
                     LogKind.PROCESSING -> JarvisColors.Warning
                     LogKind.SUCCESS -> JarvisColors.Success
@@ -95,7 +94,10 @@ fun SystemStatusPanel(status: SystemStatus, modifier: Modifier = Modifier) {
     GlassPanel(title = "SYSTEM STATUS", modifier = modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             StatusRow("JARVIS", "Online", JarvisColors.Success)
-            StatusRow("Gemini", status.geminiStatus, JarvisColors.Warning)
+            StatusRow(
+                "Gemini", status.geminiStatus,
+                if (status.geminiStatus == "Key saved") JarvisColors.Success else JarvisColors.Warning
+            )
             StatusRow(
                 "Microphone",
                 if (status.micGranted) "Permitted" else "Denied",
@@ -122,7 +124,7 @@ fun SystemStatusPanel(status: SystemStatus, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun StatusRow(label: String, value: String, valueColor: androidx.compose.ui.graphics.Color) {
+private fun StatusRow(label: String, value: String, valueColor: Color) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
