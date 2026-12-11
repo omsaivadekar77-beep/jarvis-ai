@@ -4,8 +4,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Termux runs commands only when the user grants this in App permissions -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
 
-    <!-- Android 11+ package visibility: lets JARVIS see launchable apps without QUERY_ALL_PACKAGES -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -17,6 +18,8 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <package android:name="com.termux" />
+        <package android:name="com.termux.api" />
     </queries>
 
     <application

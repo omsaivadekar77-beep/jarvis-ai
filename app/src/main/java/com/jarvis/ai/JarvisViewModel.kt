@@ -3,13 +3,17 @@ package com.jarvis.ai
 import android.app.ActivityManager
 import android.app.Application
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jarvis.ai.apps.AppCatalog
@@ -20,6 +24,11 @@ import com.jarvis.ai.data.SettingsRepository
 import com.jarvis.ai.gemini.ChatTurn
 import com.jarvis.ai.gemini.GeminiClient
 import com.jarvis.ai.gemini.GeminiResult
+import com.jarvis.ai.termux.TermuxBridge
+import com.jarvis.ai.termux.TermuxCheck
+import com.jarvis.ai.termux.TermuxResult
+import com.jarvis.ai.termux.TermuxScript
+import com.jarvis.ai.termux.TermuxScripts
 import com.jarvis.ai.voice.VoiceCallbacks
 import com.jarvis.ai.voice.VoiceEngine
 import kotlinx.coroutines.delay
@@ -36,7 +45,7 @@ import java.util.Locale
 enum class InputMode { VOICE, TEXT }
 enum class CoreState { IDLE, LISTENING, PROCESSING, SPEAKING }
 enum class LogKind { USER, JARVIS, SYSTEM, PROCESSING, SUCCESS, ERROR }
-enum class Screen { MAIN, SETTINGS, APPS }
+enum class Screen { MAIN, SETTINGS, APPS, TERMUX }
 
 data class LogEntry(val id: Long, val time: String, val text: String, val kind: LogKind)
 
@@ -52,6 +61,22 @@ data class SystemStatus(
     val termuxStatus: String = "Not connected",
     val voiceStatus: String = "Starting"
 )
+
+/** Something JARVIS will do only after the user says yes. */
+sealed interface PendingAction {
+    val label: String
+    val question: String
+
+    data class Launch(val app: AppInfo) : PendingAction {
+        override val label: String get() = app.label
+        override val question: String get() = "Open ${app.label}?"
+    }
+
+    data class Script(val script: TermuxScript) : PendingAction {
+        override val label: String get() = "${script.title} script"
+        override val question: String get() = "Run the ${script.title} script in Termux?"
+    }
+}
 
 data class JarvisUiState(
     val screen: Screen = Screen.MAIN,
@@ -76,7 +101,8 @@ data class JarvisUiState(
     val sttLanguage: String = SettingsRepository.DEFAULT_STT,
     val apps: List<AppInfo> = emptyList(),
     val appSearch: String = "",
-    val pendingLaunch: AppInfo? = null
+    val pendingAction: PendingAction? = null,
+    val termuxCheck: TermuxCheck = TermuxCheck(false, false, false)
 )
 
 class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks {
@@ -84,6 +110,19 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
     private val settings = SettingsRepository(app)
     private val voice = VoiceEngine(app, this)
     private val catalog = AppCatalog(app)
+    private val termux = TermuxBridge(app)
+
+    /** Termux reports results to this receiver. Scripts we started are tracked by request id. */
+    private val pendingScripts = mutableMapOf<Int, TermuxScript>()
+    private var nextRequestId = 1
+
+    private val termuxResultReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            intent ?: return
+            val id = intent.getIntExtra(TermuxBridge.EXTRA_REQUEST_ID, -1)
+            onTermuxResult(id, TermuxBridge.parseResult(intent))
+        }
+    }
 
     private val _state = MutableStateFlow(JarvisUiState())
     val state: StateFlow<JarvisUiState> = _state.asStateFlow()
@@ -94,6 +133,13 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
     private var voiceRetries = 0
 
     init {
+        ContextCompat.registerReceiver(
+            app,
+            termuxResultReceiver,
+            IntentFilter(TermuxBridge.RESULT_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
         addLog("JARVIS online. How may I assist you?", LogKind.JARVIS)
 
         viewModelScope.launch {
@@ -149,11 +195,38 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         }
     }
 
+    fun showTermux() {
+        _state.update { it.copy(screen = Screen.TERMUX, termuxCheck = termux.check()) }
+    }
+
     fun setAppSearch(text: String) = _state.update { it.copy(appSearch = text) }
 
     fun launchFromList(app: AppInfo) {
         _state.update { it.copy(screen = Screen.MAIN) }
         launchApp(app)
+    }
+
+    fun openAppPermissionSettings() {
+        val ctx = getApplication<Application>()
+        try {
+            ctx.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.fromParts("package", ctx.packageName, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: ActivityNotFoundException) {
+            addLog("Could not open JARVIS app settings.", LogKind.ERROR)
+        }
+    }
+
+    /** Runs the status script directly. The user pressed TEST, which counts as approval. */
+    fun testTermux() {
+        val check = termux.check()
+        when {
+            !check.termuxInstalled -> addLog("Termux is not installed. Install it from F-Droid.", LogKind.ERROR)
+            !check.runPermission -> addLog("Allow 'Run commands in Termux' for JARVIS first.", LogKind.ERROR)
+            else -> runScript(TermuxScripts.STATUS)
+        }
     }
 
     fun setMicPermission(granted: Boolean) {
@@ -180,13 +253,17 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         addLog("Command log cleared.", LogKind.SYSTEM)
     }
 
-    fun confirmLaunch(yes: Boolean) {
-        val app = _state.value.pendingLaunch ?: return
-        _state.update { it.copy(pendingLaunch = null) }
-        if (yes) {
-            launchApp(app)
-        } else {
-            addLog("Cancelled opening ${app.label}.", LogKind.SYSTEM)
+    /** Called when the user taps CONFIRM or CANCEL, or says yes or no. */
+    fun confirmPending(yes: Boolean) {
+        val action = _state.value.pendingAction ?: return
+        _state.update { it.copy(pendingAction = null) }
+        if (!yes) {
+            addLog("Cancelled: ${action.label}.", LogKind.SYSTEM)
+            return
+        }
+        when (action) {
+            is PendingAction.Launch -> launchApp(action.app)
+            is PendingAction.Script -> runScript(action.script)
         }
     }
 
@@ -332,7 +409,7 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         submitCommand(text)
     }
 
-    /** Local commands (open apps, yes/no) are handled here; everything else goes to Gemini. */
+    /** Local commands are handled here; everything else goes to Gemini. */
     private fun submitCommand(text: String) {
         if (_state.value.busy) {
             addLog("JARVIS is still working on the last request.", LogKind.SYSTEM)
@@ -340,23 +417,30 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         }
         addLog(text, LogKind.USER)
 
-        val pending = _state.value.pendingLaunch
+        val pending = _state.value.pendingAction
         when (val route = CommandRouter.parse(text)) {
             is Command.Confirm -> if (pending != null) {
-                confirmLaunch(route.yes)
+                confirmPending(route.yes)
                 return
             }
             is Command.OpenApp -> {
-                if (pending != null) _state.update { it.copy(pendingLaunch = null) }
+                clearPending(pending)
                 openApp(route.target)
+                return
+            }
+            is Command.RunScript -> {
+                clearPending(pending)
+                requestScript(route.target)
+                return
+            }
+            is Command.OpenTermux -> {
+                clearPending(pending)
+                showTermux()
                 return
             }
             is Command.None -> Unit
         }
-        if (pending != null) {
-            _state.update { it.copy(pendingLaunch = null) }
-            addLog("Previous launch cancelled.", LogKind.SYSTEM)
-        }
+        clearPending(pending)
 
         viewModelScope.launch {
             val key = settings.geminiKey.first()
@@ -385,6 +469,13 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         }
     }
 
+    private fun clearPending(pending: PendingAction?) {
+        if (pending != null) {
+            _state.update { it.copy(pendingAction = null) }
+            addLog("Previous request cancelled.", LogKind.SYSTEM)
+        }
+    }
+
     private fun openApp(target: String) {
         viewModelScope.launch {
             val app = catalog.findBest(target, catalog.apps())
@@ -397,7 +488,7 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
                 return@launch
             }
             if (CommandRouter.isSensitive(app.label)) {
-                _state.update { it.copy(pendingLaunch = app) }
+                _state.update { it.copy(pendingAction = PendingAction.Launch(app)) }
                 reply("${app.label} is a sensitive app. Should I open it? Say yes or no, or tap a button.")
                 return@launch
             }
@@ -434,8 +525,71 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         }
     }
 
-    private fun setBusy(busy: Boolean, core: CoreState) {
-        _state.update { it.copy(busy = busy, coreState = core) }
+    // ---------- Termux ----------
+
+    /** Voice or text request to run a script. Always asks for approval first. */
+    private fun requestScript(target: String) {
+        val script = TermuxScripts.find(target)
+        if (script == null) {
+            addLog(
+                "No approved Termux script called '$target'. Approved: " +
+                        TermuxScripts.ALL.joinToString(", ") { it.title } + ".",
+                LogKind.ERROR
+            )
+            return
+        }
+        val check = termux.check()
+        when {
+            !check.termuxInstalled -> addLog("Termux is not installed. Install it from F-Droid, then try again.", LogKind.ERROR)
+            !check.runPermission -> addLog(
+                "Allow 'Run commands in Termux' for JARVIS first. Open TERMUX and tap OPEN PERMISSIONS.",
+                LogKind.ERROR
+            )
+            else -> {
+                _state.update { it.copy(pendingAction = PendingAction.Script(script)) }
+                reply("Run the ${script.title} script in Termux? Say yes or no, or tap a button.")
+            }
+        }
+    }
+
+    private fun runScript(script: TermuxScript) {
+        val id = nextRequestId++
+        val started = termux.run(script, id)
+        started.onFailure { e ->
+            addLog(
+                "Could not reach Termux (${e.message ?: "unknown error"}). " +
+                        "Check that Termux is installed and the run permission is on.",
+                LogKind.ERROR
+            )
+            return
+        }
+        pendingScripts[id] = script
+        addLog("Running ${script.title} in Termux...", LogKind.PROCESSING)
+
+        viewModelScope.launch {
+            delay(TERMUX_TIMEOUT_MS)
+            if (pendingScripts.remove(id) != null) {
+                addLog(
+                    "No reply from Termux. Check that Termux is open at least once, and that allow-external-apps is set.",
+                    LogKind.ERROR
+                )
+            }
+        }
+    }
+
+    private fun onTermuxResult(id: Int, result: TermuxResult) {
+        val script = pendingScripts.remove(id) ?: return
+        when {
+            result.error != null -> addLog("${script.title} failed: ${result.error}", LogKind.ERROR)
+            result.exitCode != 0 -> addLog(
+                "${script.title} failed (exit ${result.exitCode}). ${result.stderr.take(300)}",
+                LogKind.ERROR
+            )
+            else -> {
+                addLog("${script.title} finished.", LogKind.SUCCESS)
+                reply(result.stdout.trim().ifBlank { "The script finished with no output." }.take(600))
+            }
+        }
     }
 
     // ---------- Settings actions ----------
@@ -484,6 +638,10 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
 
     // ---------- Helpers ----------
 
+    private fun setBusy(busy: Boolean, core: CoreState) {
+        _state.update { it.copy(busy = busy, coreState = core) }
+    }
+
     private fun trimHistory() {
         while (history.size > MAX_HISTORY) {
             history.removeAt(0)
@@ -530,6 +688,14 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
             else -> "Connected"
         }
 
+        val tc = termux.check()
+        val termuxLabel = when {
+            !tc.termuxInstalled -> "Not installed"
+            !tc.runPermission -> "Permission needed"
+            tc.apiInstalled -> "Ready + API"
+            else -> "Ready"
+        }
+
         val cores = Runtime.getRuntime().availableProcessors()
 
         return SystemStatus(
@@ -541,18 +707,24 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
             network = network,
             micGranted = micGranted,
             geminiStatus = geminiLabel,
-            termuxStatus = "Not connected",
+            termuxStatus = termuxLabel,
             voiceStatus = voiceLabel
         )
     }
 
     override fun onCleared() {
+        try {
+            getApplication<Application>().unregisterReceiver(termuxResultReceiver)
+        } catch (e: IllegalArgumentException) {
+            // Already unregistered.
+        }
         voice.release()
         super.onCleared()
     }
 
     companion object {
         private const val MAX_HISTORY = 20
+        private const val TERMUX_TIMEOUT_MS = 30_000L
         private val VOICE_LANGUAGES = setOf("en", "hi", "mr")
     }
 }

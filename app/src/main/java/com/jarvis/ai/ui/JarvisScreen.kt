@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.ai.CoreState
 import com.jarvis.ai.JarvisViewModel
 import com.jarvis.ai.LogEntry
+import com.jarvis.ai.PendingAction
 import com.jarvis.ai.Screen
 import com.jarvis.ai.SystemStatus
 import com.jarvis.ai.ui.panels.CommandLogPanel
@@ -42,6 +43,10 @@ import com.jarvis.ai.ui.theme.JarvisColors
 @Composable
 fun JarvisScreen(viewModel: JarvisViewModel) {
     val ui by viewModel.state.collectAsState()
+
+    fun toggle(target: Screen) {
+        viewModel.setScreen(if (ui.screen == target) Screen.MAIN else target)
+    }
 
     Box(
         modifier = Modifier
@@ -61,10 +66,10 @@ fun JarvisScreen(viewModel: JarvisViewModel) {
                 .padding(12.dp)
         ) {
             Header(
+                screen = ui.screen,
                 onApps = { if (ui.screen == Screen.APPS) viewModel.setScreen(Screen.MAIN) else viewModel.showApps() },
-                onSettings = {
-                    viewModel.setScreen(if (ui.screen == Screen.SETTINGS) Screen.MAIN else Screen.SETTINGS)
-                }
+                onTermux = { if (ui.screen == Screen.TERMUX) viewModel.setScreen(Screen.MAIN) else viewModel.showTermux() },
+                onSettings = { toggle(Screen.SETTINGS) }
             )
 
             when (ui.screen) {
@@ -93,6 +98,14 @@ fun JarvisScreen(viewModel: JarvisViewModel) {
                     modifier = Modifier.weight(1f)
                 )
 
+                Screen.TERMUX -> TermuxScreen(
+                    check = ui.termuxCheck,
+                    onOpenPermissions = viewModel::openAppPermissionSettings,
+                    onTest = viewModel::testTermux,
+                    onBack = { viewModel.setScreen(Screen.MAIN) },
+                    modifier = Modifier.weight(1f)
+                )
+
                 Screen.MAIN -> {
                     BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         val wide = maxWidth >= 720.dp
@@ -110,11 +123,11 @@ fun JarvisScreen(viewModel: JarvisViewModel) {
                         }
                     }
 
-                    ui.pendingLaunch?.let { app ->
+                    ui.pendingAction?.let { action ->
                         ConfirmBar(
-                            appLabel = app.label,
-                            onYes = { viewModel.confirmLaunch(true) },
-                            onNo = { viewModel.confirmLaunch(false) }
+                            question = action.question,
+                            onYes = { viewModel.confirmPending(true) },
+                            onNo = { viewModel.confirmPending(false) }
                         )
                     }
 
@@ -168,31 +181,47 @@ private fun CompactLayout(logs: List<LogEntry>, coreState: CoreState, status: Sy
 }
 
 @Composable
-private fun Header(onApps: () -> Unit, onSettings: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = "J.A.R.V.I.S.",
-            color = JarvisColors.ElectricBlue,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 18.sp,
-            letterSpacing = 3.sp
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
+private fun Header(
+    screen: Screen,
+    onApps: () -> Unit,
+    onTermux: () -> Unit,
+    onSettings: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Text(
-                text = "●",
-                color = JarvisColors.Success,
-                fontSize = 12.sp
+                text = "J.A.R.V.I.S.",
+                color = JarvisColors.ElectricBlue,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 18.sp,
+                letterSpacing = 3.sp
             )
-            TextButton(onClick = onApps) {
-                Text("APPS", color = JarvisColors.ElectricBlue, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-            }
-            TextButton(onClick = onSettings) {
-                Text("SETTINGS", color = JarvisColors.ElectricBlue, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-            }
+            Text(text = "● ONLINE", color = JarvisColors.Success, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
         }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NavButton("APPS", active = screen == Screen.APPS, onClick = onApps)
+            NavButton("TERMUX", active = screen == Screen.TERMUX, onClick = onTermux)
+            NavButton("SETTINGS", active = screen == Screen.SETTINGS, onClick = onSettings)
+        }
+    }
+}
+
+@Composable
+private fun NavButton(label: String, active: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Text(
+            label,
+            color = if (active) JarvisColors.IceBlue else JarvisColors.ElectricBlue,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp
+        )
     }
 }

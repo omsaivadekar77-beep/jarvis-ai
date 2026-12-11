@@ -95,10 +95,10 @@ fun AppsScreen(
     }
 }
 
-/** Shown when JARVIS needs a yes/no before opening a sensitive app. */
+/** Shown when JARVIS needs a yes/no before doing something sensitive. */
 @Composable
 fun ConfirmBar(
-    appLabel: String,
+    question: String,
     onYes: () -> Unit,
     onNo: () -> Unit,
     modifier: Modifier = Modifier
@@ -109,7 +109,7 @@ fun ConfirmBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "Open $appLabel?",
+            question,
             color = JarvisColors.Warning,
             fontFamily = FontFamily.Monospace,
             fontSize = 12.sp
