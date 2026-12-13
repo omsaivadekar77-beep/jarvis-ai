@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,18 +44,21 @@ fun SettingsScreen(
     onSave: () -> Unit,
     onRemoveKey: () -> Unit,
     onTest: () -> Unit,
-    onClearMemory: () -> Unit,
     onVoiceSelect: (String) -> Unit,
     onRateChange: (Float) -> Unit,
     onLanguageSelect: (String) -> Unit,
     onTestVoice: () -> Unit,
+    onRememberChange: (Boolean) -> Unit,
+    onUseNotesChange: (Boolean) -> Unit,
+    onAccentSelect: (Int) -> Unit,
+    onOpenMemory: () -> Unit,
+    onOpenTermux: () -> Unit,
+    onOpenPermissions: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
+        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
@@ -77,16 +81,13 @@ fun SettingsScreen(
                     fontSize = 12.sp
                 )
                 Text(
-                    "Choose a voice. Android does not label voices by gender, so pick the one you like best. " +
-                            "Use TEST VOICE to hear it.",
+                    "Choose a voice. Android does not label voices by gender, so pick the one you like best.",
                     color = JarvisColors.TextDim,
                     fontSize = 11.sp
                 )
-
                 if (ui.voices.isEmpty()) {
                     Text(
-                        "No voices found. Install one in Android Settings > General management > " +
-                                "Text-to-speech output, then reopen JARVIS.",
+                        "No voices found. Install one in Android Settings > General management > Text-to-speech output.",
                         color = JarvisColors.Warning,
                         fontSize = 11.sp
                     )
@@ -100,16 +101,12 @@ fun SettingsScreen(
                                     color = if (selected) JarvisColors.ElectricBlue else JarvisColors.TextPrimary,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 12.sp,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onVoiceSelect(name) }
-                                        .padding(vertical = 8.dp)
+                                    modifier = Modifier.fillMaxWidth().clickable { onVoiceSelect(name) }.padding(vertical = 8.dp)
                                 )
                             }
                         }
                     }
                 }
-
                 Text(
                     "Speaking speed: ${"%.2f".format(ui.speechRate)}x",
                     color = JarvisColors.TextPrimary,
@@ -122,13 +119,7 @@ fun SettingsScreen(
                     valueRange = 0.7f..1.4f,
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                Text(
-                    "Listening language",
-                    color = JarvisColors.TextPrimary,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp
-                )
+                Text("Listening language", color = JarvisColors.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                 LANGUAGE_OPTIONS.forEach { (tag, label) ->
                     val selected = tag == ui.sttLanguage
                     TextButton(onClick = { onLanguageSelect(tag) }) {
@@ -140,7 +131,6 @@ fun SettingsScreen(
                         )
                     }
                 }
-
                 OutlinedButton(onClick = onTestVoice, enabled = ui.ttsReady) {
                     Text("TEST VOICE", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                 }
@@ -176,9 +166,7 @@ fun SettingsScreen(
                     fontSize = 11.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onSave) {
-                        Text("SAVE", fontFamily = FontFamily.Monospace)
-                    }
+                    OutlinedButton(onClick = onSave) { Text("SAVE", fontFamily = FontFamily.Monospace) }
                     OutlinedButton(onClick = onTest, enabled = ui.keySaved && !ui.busy) {
                         Text("TEST", fontFamily = FontFamily.Monospace)
                     }
@@ -189,9 +177,76 @@ fun SettingsScreen(
             }
         }
 
-        GlassPanel(title = "MEMORY", modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = onClearMemory) {
-                Text("CLEAR CONVERSATION MEMORY", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        GlassPanel(title = "MEMORY AND PRIVACY", modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Remember conversation", color = JarvisColors.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                    Switch(checked = ui.rememberConversation, onCheckedChange = onRememberChange)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Use saved notes", color = JarvisColors.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                    Switch(checked = ui.useNotes, onCheckedChange = onUseNotesChange)
+                }
+                OutlinedButton(onClick = onOpenMemory) {
+                    Text("OPEN MEMORY MANAGER (${ui.notes.size} notes)", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                }
+            }
+        }
+
+        GlassPanel(title = "HOLOGRAPHIC THEME", modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                JarvisColors.ACCENTS.forEachIndexed { index, (name, color) ->
+                    val selected = index == ui.accentIndex
+                    TextButton(onClick = { onAccentSelect(index) }) {
+                        Text(
+                            text = (if (selected) "● " else "○ ") + name,
+                            color = color,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+                Text(
+                    "Restart JARVIS to apply a new colour.",
+                    color = JarvisColors.TextDim,
+                    fontSize = 11.sp
+                )
+            }
+        }
+
+        GlassPanel(title = "PERMISSIONS AND CONNECTIONS", modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onOpenPermissions) {
+                    Text("OPEN APP PERMISSIONS (MICROPHONE, TERMUX)", fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                }
+                OutlinedButton(onClick = onOpenTermux) {
+                    Text("OPEN TERMUX SETUP", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                }
+            }
+        }
+
+        GlassPanel(title = "ABOUT JARVIS", modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("JARVIS AI · version 1.0.1", color = JarvisColors.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                Text(
+                    "JARVIS asks before opening banking or payment apps, running Termux scripts, " +
+                            "previewing a generated app, or exporting a project.",
+                    color = JarvisColors.TextDim,
+                    fontSize = 11.sp
+                )
+                Text(
+                    "Your Gemini key and saved notes stay on this phone. They are never written into the app file.",
+                    color = JarvisColors.TextDim,
+                    fontSize = 11.sp
+                )
             }
         }
     }

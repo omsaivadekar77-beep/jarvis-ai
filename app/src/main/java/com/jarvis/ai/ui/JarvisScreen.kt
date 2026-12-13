@@ -44,10 +44,6 @@ import com.jarvis.ai.ui.theme.JarvisColors
 fun JarvisScreen(viewModel: JarvisViewModel) {
     val ui by viewModel.state.collectAsState()
 
-    fun toggle(target: Screen) {
-        viewModel.setScreen(if (ui.screen == target) Screen.MAIN else target)
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -68,8 +64,11 @@ fun JarvisScreen(viewModel: JarvisViewModel) {
             Header(
                 screen = ui.screen,
                 onApps = { if (ui.screen == Screen.APPS) viewModel.setScreen(Screen.MAIN) else viewModel.showApps() },
+                onBuilder = { if (ui.screen == Screen.BUILDER) viewModel.setScreen(Screen.MAIN) else viewModel.showBuilder() },
                 onTermux = { if (ui.screen == Screen.TERMUX) viewModel.setScreen(Screen.MAIN) else viewModel.showTermux() },
-                onSettings = { toggle(Screen.SETTINGS) }
+                onSettings = {
+                    viewModel.setScreen(if (ui.screen == Screen.SETTINGS) Screen.MAIN else Screen.SETTINGS)
+                }
             )
 
             when (ui.screen) {
@@ -80,12 +79,30 @@ fun JarvisScreen(viewModel: JarvisViewModel) {
                     onSave = viewModel::saveSettings,
                     onRemoveKey = viewModel::removeKey,
                     onTest = viewModel::testConnection,
-                    onClearMemory = viewModel::clearMemory,
                     onVoiceSelect = viewModel::selectVoice,
                     onRateChange = viewModel::setSpeechRate,
                     onLanguageSelect = viewModel::selectSttLanguage,
                     onTestVoice = viewModel::testVoice,
+                    onRememberChange = viewModel::setRememberConversation,
+                    onUseNotesChange = viewModel::setUseNotes,
+                    onAccentSelect = viewModel::setAccent,
+                    onOpenMemory = viewModel::openMemory,
+                    onOpenTermux = viewModel::showTermux,
+                    onOpenPermissions = viewModel::openAppPermissionSettings,
                     onBack = { viewModel.setScreen(Screen.MAIN) },
+                    modifier = Modifier.weight(1f)
+                )
+
+                Screen.MEMORY -> MemoryScreen(
+                    ui = ui,
+                    onBack = { viewModel.setScreen(Screen.SETTINGS) },
+                    onDraftChange = viewModel::onMemoryDraftChanged,
+                    onSaveNote = viewModel::saveMemoryDraft,
+                    onDeleteNote = viewModel::deleteNote,
+                    onRememberChange = viewModel::setRememberConversation,
+                    onUseNotesChange = viewModel::setUseNotes,
+                    onClearConversation = viewModel::clearConversation,
+                    onClearAll = viewModel::clearAllMemory,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -106,6 +123,25 @@ fun JarvisScreen(viewModel: JarvisViewModel) {
                     modifier = Modifier.weight(1f)
                 )
 
+                Screen.BUILDER -> BuilderScreen(
+                    ui = ui,
+                    onBack = { viewModel.setScreen(Screen.MAIN) },
+                    onRequestChange = viewModel::setBuilderRequest,
+                    onBuild = viewModel::buildApp,
+                    onSelectProject = viewModel::openProject,
+                    onSelectFile = viewModel::selectFile,
+                    onEditorChange = viewModel::onEditorChange,
+                    onSave = viewModel::saveFile,
+                    onPreview = viewModel::requestPreview,
+                    onExport = viewModel::requestExport,
+                    onErrorLogChange = viewModel::onErrorLogChange,
+                    onFix = viewModel::fixWithJarvis,
+                    onConfirm = viewModel::confirmPending,
+                    onClosePreview = viewModel::closePreview,
+                    onPreviewError = viewModel::onPreviewError,
+                    modifier = Modifier.weight(1f)
+                )
+
                 Screen.MAIN -> {
                     BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         val wide = maxWidth >= 720.dp
@@ -123,7 +159,7 @@ fun JarvisScreen(viewModel: JarvisViewModel) {
                         }
                     }
 
-                    ui.pendingAction?.let { action ->
+                    ui.pendingAction?.let { action: PendingAction ->
                         ConfirmBar(
                             question = action.question,
                             onYes = { viewModel.confirmPending(true) },
@@ -184,6 +220,7 @@ private fun CompactLayout(logs: List<LogEntry>, coreState: CoreState, status: Sy
 private fun Header(
     screen: Screen,
     onApps: () -> Unit,
+    onBuilder: () -> Unit,
     onTermux: () -> Unit,
     onSettings: () -> Unit
 ) {
@@ -208,8 +245,13 @@ private fun Header(
             verticalAlignment = Alignment.CenterVertically
         ) {
             NavButton("APPS", active = screen == Screen.APPS, onClick = onApps)
+            NavButton("BUILDER", active = screen == Screen.BUILDER, onClick = onBuilder)
             NavButton("TERMUX", active = screen == Screen.TERMUX, onClick = onTermux)
-            NavButton("SETTINGS", active = screen == Screen.SETTINGS, onClick = onSettings)
+            NavButton(
+                "SETTINGS",
+                active = screen == Screen.SETTINGS || screen == Screen.MEMORY,
+                onClick = onSettings
+            )
         }
     }
 }
@@ -221,7 +263,7 @@ private fun NavButton(label: String, active: Boolean, onClick: () -> Unit) {
             label,
             color = if (active) JarvisColors.IceBlue else JarvisColors.ElectricBlue,
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp
+            fontSize = 10.sp
         )
     }
 }

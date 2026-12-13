@@ -4,7 +4,6 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Termux runs commands only when the user grants this in App permissions -->
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
 
     <queries>
@@ -23,6 +22,9 @@
     </queries>
 
     <application
+        android:name=".JarvisApplication"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="JARVIS AI"
         android:supportsRtl="true"
         android:theme="@style/Theme.JarvisAI">
@@ -37,6 +39,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.jarvis.ai.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

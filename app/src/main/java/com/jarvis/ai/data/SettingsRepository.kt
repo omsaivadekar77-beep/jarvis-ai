@@ -22,6 +22,8 @@ class SettingsRepository(context: Context) {
     val speechRate: Flow<Float> = store.data.map { it[KEY_RATE] ?: DEFAULT_RATE }
     val sttLanguage: Flow<String> = store.data.map { it[KEY_STT] ?: DEFAULT_STT }
     val continuous: Flow<Boolean> = store.data.map { it[KEY_CONTINUOUS] ?: false }
+    val rememberConversation: Flow<Boolean> = store.data.map { it[KEY_REMEMBER] ?: true }
+    val useNotes: Flow<Boolean> = store.data.map { it[KEY_USE_NOTES] ?: true }
 
     suspend fun saveKey(key: String) {
         store.edit { it[KEY_GEMINI] = key.trim() }
@@ -47,6 +49,14 @@ class SettingsRepository(context: Context) {
         store.edit { it[KEY_CONTINUOUS] = on }
     }
 
+    suspend fun saveRememberConversation(on: Boolean) {
+        store.edit { it[KEY_REMEMBER] = on }
+    }
+
+    suspend fun saveUseNotes(on: Boolean) {
+        store.edit { it[KEY_USE_NOTES] = on }
+    }
+
     companion object {
         const val DEFAULT_MODEL = "gemini-2.5-flash"
         const val DEFAULT_RATE = 1.0f
@@ -57,5 +67,7 @@ class SettingsRepository(context: Context) {
         private val KEY_RATE = floatPreferencesKey("tts_rate")
         private val KEY_STT = stringPreferencesKey("stt_language")
         private val KEY_CONTINUOUS = booleanPreferencesKey("continuous_mode")
+        private val KEY_REMEMBER = booleanPreferencesKey("remember_conversation")
+        private val KEY_USE_NOTES = booleanPreferencesKey("use_notes")
     }
 }

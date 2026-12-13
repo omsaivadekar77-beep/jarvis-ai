@@ -14,23 +14,34 @@ import android.os.BatteryManager
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jarvis.ai.apps.AppCatalog
 import com.jarvis.ai.apps.AppInfo
+import com.jarvis.ai.builder.AppBuilderAgent
+import com.jarvis.ai.builder.BuildResult
+import com.jarvis.ai.builder.ProjectInfo
+import com.jarvis.ai.builder.ProjectKind
+import com.jarvis.ai.builder.ProjectStore
 import com.jarvis.ai.commands.Command
 import com.jarvis.ai.commands.CommandRouter
 import com.jarvis.ai.data.SettingsRepository
 import com.jarvis.ai.gemini.ChatTurn
 import com.jarvis.ai.gemini.GeminiClient
 import com.jarvis.ai.gemini.GeminiResult
+import com.jarvis.ai.memory.MemoryNote
+import com.jarvis.ai.memory.MemoryStore
+import com.jarvis.ai.memory.SecretFilter
 import com.jarvis.ai.termux.TermuxBridge
 import com.jarvis.ai.termux.TermuxCheck
 import com.jarvis.ai.termux.TermuxResult
 import com.jarvis.ai.termux.TermuxScript
 import com.jarvis.ai.termux.TermuxScripts
+import com.jarvis.ai.ui.theme.ThemePrefs
 import com.jarvis.ai.voice.VoiceCallbacks
 import com.jarvis.ai.voice.VoiceEngine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +49,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -45,7 +58,7 @@ import java.util.Locale
 enum class InputMode { VOICE, TEXT }
 enum class CoreState { IDLE, LISTENING, PROCESSING, SPEAKING }
 enum class LogKind { USER, JARVIS, SYSTEM, PROCESSING, SUCCESS, ERROR }
-enum class Screen { MAIN, SETTINGS, APPS, TERMUX }
+enum class Screen { MAIN, SETTINGS, APPS, TERMUX, BUILDER, MEMORY }
 
 data class LogEntry(val id: Long, val time: String, val text: String, val kind: LogKind)
 
@@ -76,6 +89,17 @@ sealed interface PendingAction {
         override val label: String get() = "${script.title} script"
         override val question: String get() = "Run the ${script.title} script in Termux?"
     }
+
+    data class Preview(val project: ProjectInfo) : PendingAction {
+        override val label: String get() = "preview of ${project.name}"
+        override val question: String
+            get() = "Run a preview of ${project.name}? Its code runs inside JARVIS's viewer."
+    }
+
+    data class Export(val project: ProjectInfo) : PendingAction {
+        override val label: String get() = "export of ${project.name}"
+        override val question: String get() = "Export ${project.name} as a zip file?"
+    }
 }
 
 data class JarvisUiState(
@@ -102,7 +126,23 @@ data class JarvisUiState(
     val apps: List<AppInfo> = emptyList(),
     val appSearch: String = "",
     val pendingAction: PendingAction? = null,
-    val termuxCheck: TermuxCheck = TermuxCheck(false, false, false)
+    val termuxCheck: TermuxCheck = TermuxCheck(false, false, false),
+    val builderProjects: List<ProjectInfo> = emptyList(),
+    val openProject: ProjectInfo? = null,
+    val openFile: String? = null,
+    val editorText: String = "",
+    val errorLog: String = "",
+    val builderStatus: String = "",
+    val builderRequest: String = "",
+    val builderBusy: Boolean = false,
+    val previewOpen: Boolean = false,
+    val previewPath: String? = null,
+    val rememberConversation: Boolean = true,
+    val useNotes: Boolean = true,
+    val accentIndex: Int = 0,
+    val notes: List<MemoryNote> = emptyList(),
+    val transcriptView: List<ChatTurn> = emptyList(),
+    val memoryDraft: String = ""
 )
 
 class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks {
@@ -111,8 +151,9 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
     private val voice = VoiceEngine(app, this)
     private val catalog = AppCatalog(app)
     private val termux = TermuxBridge(app)
+    private val store = ProjectStore(app)
+    private val memory = MemoryStore(app)
 
-    /** Termux reports results to this receiver. Scripts we started are tracked by request id. */
     private val pendingScripts = mutableMapOf<Int, TermuxScript>()
     private var nextRequestId = 1
 
@@ -127,7 +168,8 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
     private val _state = MutableStateFlow(JarvisUiState())
     val state: StateFlow<JarvisUiState> = _state.asStateFlow()
 
-    private val history = mutableListOf<ChatTurn>()
+    /** Full conversation transcript, saved between sessions if memory is on. */
+    private val transcript = mutableListOf<ChatTurn>()
     private var nextId = 0L
     private var micGranted = false
     private var voiceRetries = 0
@@ -140,8 +182,24 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
+        _state.update { it.copy(accentIndex = ThemePrefs.accentIndex(app)) }
         addLog("JARVIS online. How may I assist you?", LogKind.JARVIS)
 
+        viewModelScope.launch {
+            val remember = settings.rememberConversation.first()
+            if (remember) {
+                val saved = withContext(Dispatchers.IO) { memory.loadTranscript() }
+                transcript.addAll(saved)
+                syncTranscript()
+            }
+        }
+        viewModelScope.launch { refreshNotes() }
+        viewModelScope.launch {
+            settings.rememberConversation.collect { on -> _state.update { it.copy(rememberConversation = on) } }
+        }
+        viewModelScope.launch {
+            settings.useNotes.collect { on -> _state.update { it.copy(useNotes = on) } }
+        }
         viewModelScope.launch {
             settings.geminiKey.collect { key ->
                 _state.update { it.copy(keySaved = key.isNotBlank(), keyHint = maskKey(key)) }
@@ -199,6 +257,17 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         _state.update { it.copy(screen = Screen.TERMUX, termuxCheck = termux.check()) }
     }
 
+    fun showBuilder() {
+        _state.update { it.copy(screen = Screen.BUILDER) }
+        refreshProjects()
+    }
+
+    fun openMemory() {
+        _state.update { it.copy(screen = Screen.MEMORY) }
+        viewModelScope.launch { refreshNotes() }
+        syncTranscript()
+    }
+
     fun setAppSearch(text: String) = _state.update { it.copy(appSearch = text) }
 
     fun launchFromList(app: AppInfo) {
@@ -219,7 +288,6 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         }
     }
 
-    /** Runs the status script directly. The user pressed TEST, which counts as approval. */
     fun testTermux() {
         val check = termux.check()
         when {
@@ -248,6 +316,8 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
 
     fun onModelDraftChanged(text: String) = _state.update { it.copy(modelDraft = text) }
 
+    fun onMemoryDraftChanged(text: String) = _state.update { it.copy(memoryDraft = text) }
+
     fun clearLog() {
         _state.update { it.copy(logs = emptyList()) }
         addLog("Command log cleared.", LogKind.SYSTEM)
@@ -264,6 +334,8 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         when (action) {
             is PendingAction.Launch -> launchApp(action.app)
             is PendingAction.Script -> runScript(action.script)
+            is PendingAction.Preview -> startPreview(action.project)
+            is PendingAction.Export -> exportProject(action.project)
         }
     }
 
@@ -389,7 +461,6 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
     }
 
     override fun onSpeakingFinished() {
-        // Guard: the engine can report "finished" after we already stopped speaking.
         if (!_state.value.speaking) return
         _state.update {
             it.copy(speaking = false, coreState = if (it.busy) CoreState.PROCESSING else CoreState.IDLE)
@@ -433,9 +504,34 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
                 requestScript(route.target)
                 return
             }
+            is Command.BuildApp -> {
+                clearPending(pending)
+                buildFromRequest(route.request)
+                return
+            }
+            is Command.Remember -> {
+                clearPending(pending)
+                addNote(route.text)
+                return
+            }
             is Command.OpenTermux -> {
                 clearPending(pending)
                 showTermux()
+                return
+            }
+            is Command.OpenBuilder -> {
+                clearPending(pending)
+                showBuilder()
+                return
+            }
+            is Command.OpenMemory -> {
+                clearPending(pending)
+                openMemory()
+                return
+            }
+            is Command.WhoMadeMe -> {
+                clearPending(pending)
+                reply("I was created by ${JarvisProfile.OWNER_NAME}. He built me as his personal assistant, JARVIS.")
                 return
             }
             is Command.None -> Unit
@@ -450,18 +546,24 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
                 return@launch
             }
 
-            history.add(ChatTurn("user", text))
-            trimHistory()
+            transcript.add(ChatTurn("user", text))
+            trimTranscript()
+            syncTranscript()
             setBusy(true, CoreState.PROCESSING)
 
-            when (val result = GeminiClient.generate(key, model, history.toList())) {
+            when (val result = GeminiClient.generate(
+                key, model, contextWindow(), systemPrompt = buildSystemPrompt()
+            )) {
                 is GeminiResult.Success -> {
-                    history.add(ChatTurn("model", result.text))
-                    trimHistory()
+                    transcript.add(ChatTurn("model", result.text))
+                    trimTranscript()
+                    syncTranscript()
+                    persistTranscript()
                     reply(result.text)
                 }
                 is GeminiResult.Failure -> {
-                    if (history.isNotEmpty()) history.removeAt(history.lastIndex)
+                    if (transcript.lastOrNull()?.role == "user") transcript.removeAt(transcript.lastIndex)
+                    syncTranscript()
                     addLog(result.message, LogKind.ERROR)
                 }
             }
@@ -525,9 +627,114 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         }
     }
 
+    // ---------- Memory ----------
+
+    /** Notes are only saved when the user asks, and never if they look like secrets. */
+    private fun addNote(text: String) {
+        if (text.isBlank()) return
+        val refusal = SecretFilter.check(text, strict = true)
+        if (refusal != null) {
+            addLog(refusal, LogKind.ERROR)
+            return
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { memory.addNote(text) }
+            refreshNotes()
+            reply("Noted. I will remember that.")
+        }
+    }
+
+    fun saveMemoryDraft() {
+        val text = _state.value.memoryDraft.trim()
+        if (text.isBlank()) return
+        _state.update { it.copy(memoryDraft = "") }
+        addNote(text)
+    }
+
+    fun deleteNote(id: Long) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { memory.deleteNote(id) }
+            refreshNotes()
+            addLog("Note deleted.", LogKind.SYSTEM)
+        }
+    }
+
+    fun setRememberConversation(on: Boolean) {
+        _state.update { it.copy(rememberConversation = on) }
+        viewModelScope.launch {
+            settings.saveRememberConversation(on)
+            if (on) {
+                persistTranscript()
+            } else {
+                withContext(Dispatchers.IO) { memory.clearTranscript() }
+            }
+        }
+        addLog(if (on) "Conversation memory on." else "Conversation memory off. Saved transcript deleted.", LogKind.SYSTEM)
+    }
+
+    fun setUseNotes(on: Boolean) {
+        _state.update { it.copy(useNotes = on) }
+        viewModelScope.launch { settings.saveUseNotes(on) }
+    }
+
+    fun setAccent(index: Int) {
+        ThemePrefs.saveAccent(getApplication<Application>(), index)
+        _state.update { it.copy(accentIndex = index) }
+        addLog("Colour saved. Restart JARVIS to apply it.", LogKind.SYSTEM)
+    }
+
+    fun clearConversation() {
+        transcript.clear()
+        syncTranscript()
+        viewModelScope.launch { withContext(Dispatchers.IO) { memory.clearTranscript() } }
+        addLog("Conversation cleared.", LogKind.SYSTEM)
+    }
+
+    fun clearAllMemory() {
+        clearConversation()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { memory.clearNotes() }
+            refreshNotes()
+            addLog("All saved memory cleared.", LogKind.SYSTEM)
+        }
+    }
+
+    private suspend fun refreshNotes() {
+        val list = withContext(Dispatchers.IO) { memory.loadNotes() }
+        _state.update { it.copy(notes = list.sortedByDescending { n -> n.createdAt }) }
+    }
+
+    private fun syncTranscript() {
+        _state.update { it.copy(transcriptView = transcript.toList()) }
+    }
+
+    private fun persistTranscript() {
+        if (!_state.value.rememberConversation) return
+        val snapshot = transcript.toList()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { memory.saveTranscript(snapshot) }
+        }
+    }
+
+    /** Only the most recent turns are sent with each request, to keep replies fast. */
+    private fun contextWindow(): List<ChatTurn> =
+        transcript.takeLast(MAX_CONTEXT_TURNS).dropWhile { it.role != "user" }
+
+    private fun buildSystemPrompt(): String {
+        val s = _state.value
+        if (!s.useNotes || s.notes.isEmpty()) return GeminiClient.DEFAULT_SYSTEM_PROMPT
+        val facts = s.notes.take(30).joinToString("\n") { "- ${it.text}" }
+        return GeminiClient.DEFAULT_SYSTEM_PROMPT +
+                "\n\nThings the user asked you to remember. Use them only when relevant; never repeat them unprompted:\n" +
+                facts
+    }
+
+    private fun trimTranscript() {
+        while (transcript.size > MemoryStore.MAX_TRANSCRIPT) transcript.removeAt(0)
+    }
+
     // ---------- Termux ----------
 
-    /** Voice or text request to run a script. Always asks for approval first. */
     private fun requestScript(target: String) {
         val script = TermuxScripts.find(target)
         if (script == null) {
@@ -592,6 +799,209 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         }
     }
 
+    // ---------- App builder ----------
+
+    fun buildApp() {
+        val request = _state.value.builderRequest.trim()
+        if (request.isBlank()) return
+        _state.update { it.copy(builderRequest = "") }
+        buildFromRequest(request)
+    }
+
+    fun setBuilderRequest(text: String) = _state.update { it.copy(builderRequest = text) }
+
+    private fun buildFromRequest(request: String) {
+        if (_state.value.builderBusy) {
+            addLog("The app builder is already working.", LogKind.SYSTEM)
+            return
+        }
+        viewModelScope.launch {
+            val key = settings.geminiKey.first()
+            val model = settings.geminiModel.first()
+            if (key.isBlank()) {
+                addLog("No Gemini API key set. Open Settings to add one.", LogKind.ERROR)
+                return@launch
+            }
+            _state.update { it.copy(builderBusy = true, builderStatus = "Planning and writing the app...") }
+            addLog("Planning: $request", LogKind.PROCESSING)
+
+            when (val result = AppBuilderAgent.generate(key, model, request)) {
+                is BuildResult.Failure -> {
+                    addLog(result.message, LogKind.ERROR)
+                    _state.update { it.copy(builderStatus = "Generation failed.") }
+                }
+                is BuildResult.Success -> {
+                    val created = withContext(Dispatchers.IO) { runCatching { store.create(result.spec) } }
+                    created.onSuccess { (info, warnings) ->
+                        warnings.forEach { addLog(it, LogKind.SYSTEM) }
+                        addLog("Created ${info.name} with ${info.files.size} files.", LogKind.SUCCESS)
+                        refreshProjects()
+                        openProject(info)
+                        reply("I've created ${info.name}. Open the app builder to review the code.")
+                    }.onFailure { e ->
+                        addLog("Could not save the project: ${e.message}", LogKind.ERROR)
+                    }
+                }
+            }
+            _state.update { it.copy(builderBusy = false) }
+        }
+    }
+
+    fun refreshProjects() {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { store.list() }
+            _state.update { it.copy(builderProjects = list) }
+        }
+    }
+
+    fun openProject(info: ProjectInfo) {
+        viewModelScope.launch {
+            val first = info.files.firstOrNull { it == "index.html" } ?: info.files.firstOrNull()
+            val content = first?.let { path ->
+                withContext(Dispatchers.IO) { store.readFile(info.id, path) }
+            }.orEmpty()
+            _state.update {
+                it.copy(
+                    openProject = info,
+                    openFile = first,
+                    editorText = content,
+                    errorLog = "",
+                    builderStatus = if (it.builderStatus.isBlank() || it.openProject?.id != info.id) {
+                        "Generated, not compiled or run yet."
+                    } else it.builderStatus,
+                    previewOpen = false
+                )
+            }
+        }
+    }
+
+    fun selectFile(path: String) {
+        val project = _state.value.openProject ?: return
+        viewModelScope.launch {
+            val content = withContext(Dispatchers.IO) { store.readFile(project.id, path) }.orEmpty()
+            _state.update { it.copy(openFile = path, editorText = content) }
+        }
+    }
+
+    fun onEditorChange(text: String) = _state.update { it.copy(editorText = text) }
+
+    fun saveFile() {
+        val s = _state.value
+        val project = s.openProject ?: return
+        val path = s.openFile ?: return
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { store.writeFile(project.id, path, s.editorText) }
+            if (ok) addLog("Saved $path.", LogKind.SUCCESS) else addLog("Could not save $path.", LogKind.ERROR)
+        }
+    }
+
+    fun onErrorLogChange(text: String) = _state.update { it.copy(errorLog = text) }
+
+    fun fixWithJarvis() {
+        val project = _state.value.openProject ?: return
+        val errorLog = _state.value.errorLog.trim()
+        if (errorLog.isBlank()) {
+            addLog("Paste the error log first.", LogKind.ERROR)
+            return
+        }
+        if (_state.value.builderBusy) return
+        viewModelScope.launch {
+            val key = settings.geminiKey.first()
+            val model = settings.geminiModel.first()
+            if (key.isBlank()) {
+                addLog("No Gemini API key set. Open Settings to add one.", LogKind.ERROR)
+                return@launch
+            }
+            _state.update { it.copy(builderBusy = true, builderStatus = "Finding and fixing the error...") }
+            addLog("Asking JARVIS to fix ${project.name}...", LogKind.PROCESSING)
+
+            val contents = withContext(Dispatchers.IO) {
+                project.files
+                    .filter { it.substringAfterLast('.', "") in TEXT_EXTENSIONS }
+                    .take(12)
+                    .mapNotNull { path -> store.readFile(project.id, path)?.let { path to it } }
+            }
+
+            when (val result = AppBuilderAgent.fix(key, model, project, contents, errorLog)) {
+                is BuildResult.Failure -> {
+                    addLog(result.message, LogKind.ERROR)
+                    _state.update { it.copy(builderStatus = "Fix failed.") }
+                }
+                is BuildResult.Success -> {
+                    val written = withContext(Dispatchers.IO) { store.applyFiles(project.id, result.spec.files) }
+                    val updated = withContext(Dispatchers.IO) { store.get(project.id) }
+                    addLog("Applied ${written.size} file change(s). ${result.spec.description}", LogKind.SUCCESS)
+                    _state.update { it.copy(builderStatus = "Fixed. Run or rebuild to verify.") }
+                    refreshProjects()
+                    updated?.let { openProject(it) }
+                }
+            }
+            _state.update { it.copy(builderBusy = false) }
+        }
+    }
+
+    fun requestPreview() {
+        val project = _state.value.openProject ?: return
+        if (project.kind != ProjectKind.WEB) {
+            addLog(
+                if (project.kind == ProjectKind.PYTHON)
+                    "Python apps run in Termux: open Termux and run python3 on the main file."
+                else
+                    "Android apps are built with GitHub Actions or Android Studio. Paste errors here to fix them.",
+                LogKind.SYSTEM
+            )
+            return
+        }
+        _state.update { it.copy(pendingAction = PendingAction.Preview(project)) }
+    }
+
+    private fun startPreview(project: ProjectInfo) {
+        val file = store.safeFile(project.id, "index.html")
+        if (file == null || !file.isFile) {
+            addLog("This project has no index.html to preview.", LogKind.ERROR)
+            return
+        }
+        _state.update {
+            it.copy(screen = Screen.BUILDER, previewOpen = true, previewPath = file.absolutePath)
+        }
+        addLog("Previewing ${project.name}.", LogKind.SUCCESS)
+    }
+
+    fun closePreview() = _state.update { it.copy(previewOpen = false, previewPath = null) }
+
+    fun onPreviewError(message: String) = addLog("Preview error: $message", LogKind.ERROR)
+
+    fun requestExport() {
+        val project = _state.value.openProject ?: return
+        _state.update { it.copy(pendingAction = PendingAction.Export(project)) }
+    }
+
+    private fun exportProject(project: ProjectInfo) {
+        viewModelScope.launch {
+            val zip = withContext(Dispatchers.IO) { runCatching { store.exportZip(project.id) } }
+            zip.onSuccess { file ->
+                shareFile(file)
+                addLog("Exported ${project.name} as ${file.name}.", LogKind.SUCCESS)
+            }.onFailure { e ->
+                addLog("Export failed: ${e.message}", LogKind.ERROR)
+            }
+        }
+    }
+
+    private fun shareFile(file: File) {
+        val ctx = getApplication<Application>()
+        val uri = FileProvider.getUriForFile(ctx, FILE_PROVIDER_AUTHORITY, file)
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("application/zip")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            ctx.startActivity(Intent.createChooser(send, "Export project").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: ActivityNotFoundException) {
+            addLog("No app is available to share the zip.", LogKind.ERROR)
+        }
+    }
+
     // ---------- Settings actions ----------
 
     fun saveSettings() {
@@ -631,22 +1041,10 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
         }
     }
 
-    fun clearMemory() {
-        history.clear()
-        addLog("Conversation memory cleared.", LogKind.SYSTEM)
-    }
-
     // ---------- Helpers ----------
 
     private fun setBusy(busy: Boolean, core: CoreState) {
         _state.update { it.copy(busy = busy, coreState = core) }
-    }
-
-    private fun trimHistory() {
-        while (history.size > MAX_HISTORY) {
-            history.removeAt(0)
-            if (history.isNotEmpty() && history.first().role == "model") history.removeAt(0)
-        }
     }
 
     private fun addLog(text: String, kind: LogKind) {
@@ -723,8 +1121,12 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app), VoiceCallbacks 
     }
 
     companion object {
-        private const val MAX_HISTORY = 20
+        private const val MAX_CONTEXT_TURNS = 20
         private const val TERMUX_TIMEOUT_MS = 30_000L
+        private const val FILE_PROVIDER_AUTHORITY = "com.jarvis.ai.fileprovider"
         private val VOICE_LANGUAGES = setOf("en", "hi", "mr")
+        private val TEXT_EXTENSIONS = setOf(
+            "html", "css", "js", "py", "kt", "java", "xml", "gradle", "kts", "json", "md", "txt", "properties", "pro"
+        )
     }
 }

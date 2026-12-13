@@ -1,16 +1,14 @@
-# JARVIS AI: Stage 5
+# JARVIS AI: Stage 8 (final)
 
-Stages 1 to 4 plus Termux integration:
-- TERMUX screen: checks Termux, Termux:API (optional) and the run permission
-- One-tap COPY SETUP puts the setup commands on your clipboard for Termux
-- Approved scripts only: status, storage, packages (fixed files in ~/jarvis-scripts)
-- Every script run asks for CONFIRM or CANCEL, or a spoken yes or no
-- TEST runs the status script to confirm the connection
-- Results (output, errors, exit codes) appear in the command log and are spoken in voice mode
-- Termux not installed, permission missing, or no reply within 30 seconds each give a clear message
+Version 1.0.0. All eight stages are included:
+1. Holographic command centre
+2. Gemini brain, Settings, session memory
+3. Voice input and spoken replies, continuous mode
+4. App launching with confirmation for sensitive apps
+5. Termux integration with approved scripts only
+6. AI app builder: generate, edit, preview, export, fix errors
+7. Memory, privacy controls, theme and settings
+8. Automatic unit tests, bug fixes, device test checklist
 
-Security rules in this stage:
-- JARVIS never sends spoken or typed text to Termux. Only the fixed script names above can run.
-- Gemini cannot run Termux commands. Its replies are text only.
-
-Setup: open TERMUX in JARVIS and follow the steps on screen.
+Build: push to GitHub. The workflow runs unit tests, then builds app-debug.apk.
+Device testing: see TESTING.md.

@@ -11,7 +11,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object JarvisColors {
-    val ElectricBlue = Color(0xFF00BFFF)
+    /** Main accent. Changed by the colour setting; applied at app start. */
+    var ElectricBlue = Color(0xFF00BFFF)
     val DeepBlue = Color(0xFF0A3D62)
     val IceBlue = Color(0xFF7FDBFF)
     val Background = Color(0xFF050A14)
@@ -21,24 +22,24 @@ object JarvisColors {
     val Success = Color(0xFF3DFFB0)
     val Warning = Color(0xFFFFC857)
     val Error = Color(0xFFFF5A6E)
+
+    val ACCENTS: List<Pair<String, Color>> = listOf(
+        "Electric blue" to Color(0xFF00BFFF),
+        "Emerald" to Color(0xFF3DFFB0),
+        "Amber" to Color(0xFFFFC857),
+        "Crimson" to Color(0xFFFF5A6E),
+        "Violet" to Color(0xFFB388FF)
+    )
+
+    fun applyAccent(index: Int) {
+        ElectricBlue = ACCENTS.getOrElse(index) { ACCENTS[0] }.second
+    }
 }
 
 private val JarvisTypography = Typography(
-    bodyMedium = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Normal
-    ),
-    labelLarge = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Bold
-    ),
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontSize = 20.sp,
-        fontWeight = FontWeight.Bold
-    )
+    bodyMedium = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Normal),
+    labelLarge = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+    titleLarge = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 20.sp, fontWeight = FontWeight.Bold)
 )
 
 @Composable

@@ -36,8 +36,8 @@ class TermuxBridge(private val context: Context) {
                 PackageManager.PERMISSION_GRANTED
     )
 
+    @Suppress("DEPRECATION")
     private fun isInstalled(packageName: String): Boolean = try {
-        @Suppress("DEPRECATION")
         context.packageManager.getPackageInfo(packageName, 0)
         true
     } catch (e: PackageManager.NameNotFoundException) {
