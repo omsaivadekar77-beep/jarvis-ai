@@ -34,7 +34,7 @@ fun HomePanel(ownerName: String, modifier: Modifier = Modifier) {
     val locale = Locale.getDefault()
     val time = SimpleDateFormat("hh:mm:ss a", locale).format(now)
     val date = SimpleDateFormat("EEEE, d MMMM yyyy", locale).format(now)
-    val hour = Calendar.getInstance().apply { time = now }.get(Calendar.HOUR_OF_DAY)
+    val hour = Calendar.getInstance().apply { setTime(now) }.get(Calendar.HOUR_OF_DAY)
 
     GlassPanel(title = "HOME", modifier = modifier) {
         Column {
