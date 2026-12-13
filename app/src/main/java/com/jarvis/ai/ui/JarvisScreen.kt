@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.ai.CoreState
+import com.jarvis.ai.JarvisProfile
 import com.jarvis.ai.JarvisViewModel
 import com.jarvis.ai.LogEntry
 import com.jarvis.ai.PendingAction
@@ -143,6 +144,10 @@ fun JarvisScreen(viewModel: JarvisViewModel) {
                 )
 
                 Screen.MAIN -> {
+                    HomePanel(
+                        ownerName = JarvisProfile.OWNER_NAME,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    )
                     BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         val wide = maxWidth >= 720.dp
                         if (wide) {
