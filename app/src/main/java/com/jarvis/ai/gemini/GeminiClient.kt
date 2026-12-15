@@ -1,5 +1,6 @@
 package com.jarvis.ai.gemini
 
+import com.jarvis.ai.data.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -65,7 +66,7 @@ object GeminiClient {
                 .put("contents", contents)
                 .put("generationConfig", genConfig)
 
-            val conn = (URL(BASE_URL + model.trim() + ":generateContent").openConnection()
+            val conn = (URL(BASE_URL + SettingsRepository.DEFAULT_MODEL + ":generateContent").openConnection()
                     as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
@@ -83,7 +84,7 @@ object GeminiClient {
             conn.disconnect()
 
             if (code !in 200..299) {
-                return@withContext GeminiResult.Failure(friendlyError(code))
+                return@withContext GeminiResult.Failure(friendlyError(code, SettingsRepository.DEFAULT_MODEL, raw))
             }
 
             val text = parseText(raw)
@@ -117,12 +118,20 @@ object GeminiClient {
         return sb.toString().trim().ifBlank { null }
     }
 
-    private fun friendlyError(code: Int): String = when (code) {
-        400 -> "Gemini rejected the request. Check the model name in Settings."
-        401, 403 -> "The API key was rejected. Check it in Settings."
-        404 -> "Model not found. Check the model name in Settings."
-        429 -> "Gemini rate limit reached. Wait a moment and try again."
-        in 500..599 -> "Gemini server error. Try again shortly."
-        else -> "Gemini error $code."
+    /** Names the model that was actually sent, so a wrong model is never hidden behind a generic message. */
+    private fun friendlyError(code: Int, model: String, raw: String): String {
+        val detail = try {
+            JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty().take(160)
+        } catch (e: JSONException) {
+            ""
+        }
+        return when (code) {
+            400 -> "Gemini rejected the request for model $model. $detail".trim()
+            401, 403 -> "The Gemini API key was rejected. Check that it is correct and enabled. $detail".trim()
+            404 -> "Model \"$model\" was not found for this API key. $detail".trim()
+            429 -> "Gemini rate limit reached for $model. Wait a moment and try again."
+            in 500..599 -> "Gemini server error ($code). Try again shortly."
+            else -> "Gemini error $code for model $model. $detail".trim()
+        }
     }
 }
