@@ -12,6 +12,8 @@ import com.jarvis.ai.data.SettingsRepository
 import com.jarvis.ai.gemini.ChatTurn
 import com.jarvis.ai.gemini.GeminiClient
 import com.jarvis.ai.gemini.GeminiResult
+import com.jarvis.ai.security.SecureKeyStore
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONException
@@ -179,8 +181,8 @@ class LocalWebServer(private val context: Context) {
     // ---------- API routes (same names and response fields as the web page expects) ----------
 
     private fun status(): JSONObject {
-        val key = runBlocking { repository.geminiKey.first() }
-        val model = runBlocking { repository.geminiModel.first() }
+        val key = SecureKeyStore.load(context) ?: ""
+        val model = SettingsRepository.DEFAULT_MODEL
         return JSONObject()
             .put("ok", true)
             .put("gemini_configured", key.isNotBlank())
@@ -320,9 +322,9 @@ class LocalWebServer(private val context: Context) {
     // ---------- Helpers ----------
 
     private fun credentials(): Pair<String, String> {
-        val key = runBlocking { repository.geminiKey.first() }
+        val key = SecureKeyStore.load(context) ?: ""
         if (key.isBlank()) throw BadRequest("Gemini API key is not set yet. Restart JARVIS and paste your key.")
-        val model = runBlocking { repository.geminiModel.first() }
+        val model = SettingsRepository.DEFAULT_MODEL
         return key to model
     }
 
