@@ -10,25 +10,26 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+/** Colours from the original JARVIS web design. */
 object JarvisColors {
     /** Main accent. Changed by the colour setting; applied at app start. */
-    var ElectricBlue = Color(0xFF00BFFF)
-    val DeepBlue = Color(0xFF0A3D62)
-    val IceBlue = Color(0xFF7FDBFF)
-    val Background = Color(0xFF050A14)
-    val Panel = Color(0x660A1A2F)
-    val TextPrimary = Color(0xFFD8F3FF)
-    val TextDim = Color(0xFF6E8CA3)
-    val Success = Color(0xFF3DFFB0)
-    val Warning = Color(0xFFFFC857)
-    val Error = Color(0xFFFF5A6E)
+    var ElectricBlue = Color(0xFF27D9F3)
+    val DeepBlue = Color(0xFF0B2034)
+    val IceBlue = Color(0xFF70E7FF)
+    val Background = Color(0xFF06111F)
+    val Panel = Color(0x99091A2C)
+    val TextPrimary = Color(0xFFE4F5FF)
+    val TextDim = Color(0xFF7998AD)
+    val Success = Color(0xFF46E0B0)
+    val Warning = Color(0xFFF0BE69)
+    val Error = Color(0xFFFF7588)
 
     val ACCENTS: List<Pair<String, Color>> = listOf(
-        "Electric blue" to Color(0xFF00BFFF),
-        "Emerald" to Color(0xFF3DFFB0),
-        "Amber" to Color(0xFFFFC857),
-        "Crimson" to Color(0xFFFF5A6E),
-        "Violet" to Color(0xFFB388FF)
+        "Cyan" to Color(0xFF27D9F3),
+        "Blue" to Color(0xFF69A9FF),
+        "Violet" to Color(0xFFA68CFF),
+        "Green" to Color(0xFF46E0B0),
+        "Amber" to Color(0xFFF0BE69)
     )
 
     fun applyAccent(index: Int) {

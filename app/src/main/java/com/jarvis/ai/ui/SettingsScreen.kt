@@ -235,7 +235,7 @@ fun SettingsScreen(
 
         GlassPanel(title = "ABOUT JARVIS", modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("JARVIS AI · version 1.1.0", color = JarvisColors.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                Text("JARVIS AI · version 1.2.0", color = JarvisColors.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                 Text(
                     "JARVIS asks before opening banking or payment apps, running Termux scripts, " +
                             "previewing a generated app, or exporting a project.",
