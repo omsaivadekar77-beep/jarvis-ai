@@ -12,7 +12,6 @@ import com.jarvis.ai.data.SettingsRepository
 import com.jarvis.ai.gemini.ChatTurn
 import com.jarvis.ai.gemini.GeminiClient
 import com.jarvis.ai.gemini.GeminiResult
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONException
