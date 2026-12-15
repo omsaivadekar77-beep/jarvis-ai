@@ -4,6 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Signing values come from GitHub secrets during CI. Locally they are unset and the release build is unsigned.
+val keystorePath: String? = System.getenv("JARVIS_KEYSTORE_PATH")
+
 android {
     namespace = "com.jarvis.ai"
     compileSdk = 34
@@ -12,13 +15,25 @@ android {
         applicationId = "com.jarvis.ai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 11
-        versionName = "1.2.0"
+        versionCode = 13
+        versionName = "2.0.1"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (keystorePath != null) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("JARVIS_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("JARVIS_KEY_ALIAS")
+                keyPassword = System.getenv("JARVIS_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

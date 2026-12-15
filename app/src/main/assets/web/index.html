@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#06111f">
+  <meta name="description" content="JARVIS 2.0 futuristic AI command centre">
+  <title>JARVIS — Command Centre</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="manifest" href="/manifest.webmanifest">
+</head>
+<body>
+  <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-lockup">
+        <div class="brand-mark"><span class="brand-ring"></span><span class="brand-core"></span></div>
+        <div><div class="brand-name">JARVIS</div><div class="brand-sub">COMMAND CENTRE</div></div>
+      </div>
+      <div class="side-section-label">WORKSPACE</div>
+      <nav class="side-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-nav="dashboard"><span class="nav-icon">⌂</span><span>Command Centre</span><kbd>⌂</kbd></button>
+        <button class="nav-item" data-nav="chat"><span class="nav-icon">◉</span><span>AI Core</span></button>
+        <button class="nav-item" data-nav="builder"><span class="nav-icon">⌘</span><span>App Builder</span><span class="nav-tag">AI</span></button>
+        <button class="nav-item" data-nav="agents"><span class="nav-icon">◇</span><span>Agents</span></button>
+        <button class="nav-item" data-nav="system"><span class="nav-icon">▦</span><span>System Monitor</span></button>
+      </nav>
+      <div class="side-divider"></div>
+      <div class="side-section-label">YOUR JARVIS</div>
+      <div class="side-status-card">
+        <div class="side-status-head"><span class="status-dot" id="sideDot"></span><span id="sideStatusText">STARTING UP</span></div>
+        <div class="side-status-line"><span>Gemini link</span><b id="sideGemini">CHECKING</b></div>
+        <div class="side-status-line"><span>Termux bridge</span><b class="good">LOCAL</b></div>
+      </div>
+      <button class="side-settings" id="settingsButton"><span>⚙</span> Settings & API setup</button>
+      <div class="sidebar-footer"><span class="tiny-led"></span> JARVIS SYSTEMS <span class="version">V2.0</span></div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button class="mobile-menu icon-button" id="menuButton" aria-label="Open navigation">☰</button>
+        <div class="breadcrumb"><span>JARVIS SYSTEM</span><i>/</i><b id="pageCrumb">COMMAND CENTRE</b></div>
+        <div class="topbar-right">
+          <div class="connection-pill"><span class="status-dot" id="topDot"></span><span id="topConnection">LOCAL SYSTEM</span></div>
+          <button class="icon-button theme-button" id="themeButton" title="Change interface colour">◈</button>
+          <div class="operator-chip"><span class="operator-avatar">O</span><span><b>OPERATOR</b><small>AUTHORIZED</small></span></div>
+        </div>
+      </header>
+
+      <div class="content-wrap">
+        <section class="page-heading">
+          <div><div class="eyebrow"><span class="eyebrow-line"></span> PERSONAL AI OPERATING SYSTEM</div><h1>Command <em>Centre</em></h1><p class="subheading">Your intelligence system is standing by.</p></div>
+          <div class="date-box"><span id="currentDate">SYSTEM DATE</span><strong id="currentTime">--:--:--</strong><small>LOCAL DEVICE TIME</small></div>
+        </section>
+
+        <section class="top-grid" id="dashboardTop">
+          <article class="panel core-panel">
+            <div class="panel-topline"><span class="panel-label"><i class="mini-signal"></i> AI CORE OVERVIEW</span><span class="panel-code">CORE / 01</span></div>
+            <div class="core-content">
+              <div class="orbit-stage" id="orbitStage" aria-label="Animated Jarvis holographic core">
+                <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div>
+                <div class="orbit-particle particle-a"></div><div class="orbit-particle particle-b"></div><div class="orbit-particle particle-c"></div>
+                <div class="core-halo"></div><div class="core-sphere"><div class="sphere-grid"></div><div class="sphere-shine"></div><div class="sphere-center"><span>JARVIS</span><small>AI CORE</small></div></div>
+                <div class="core-pulse"></div>
+              </div>
+              <div class="core-caption"><span class="live-bars"><i></i><i></i><i></i><i></i><i></i></span><span id="coreState">SYSTEM STANDBY</span><span class="core-caption-divider"></span><span class="core-model" id="coreModel">GEMINI LINK</span></div>
+            </div>
+            <div class="core-bottom"><span>NEURAL INTERFACE <b>ACTIVE</b></span><span class="core-version">J.A.R.V.I.S. / 2.0</span></div>
+          </article>
+
+          <article class="panel intelligence-panel">
+            <div class="panel-topline"><span class="panel-label">LIVE INTELLIGENCE FEED</span><span class="live-badge"><i></i> LIVE</span></div>
+            <div class="feed-list" id="activityFeed">
+              <div class="feed-item"><span class="feed-icon cyan">⌁</span><div><b>Command centre initialized</b><small>Local interface loaded</small></div><time>NOW</time></div>
+              <div class="feed-item"><span class="feed-icon violet">◈</span><div><b>Gemini connection check</b><small>Waiting for secure API link</small></div><time>--</time></div>
+              <div class="feed-item"><span class="feed-icon green">▦</span><div><b>Termux bridge available</b><small>Local server channel</small></div><time>OK</time></div>
+              <div class="feed-item"><span class="feed-icon blue">⌘</span><div><b>App Builder ready</b><small>Generate project source files</small></div><time>READY</time></div>
+            </div>
+            <div class="feed-footer"><span><i class="tiny-led"></i> MONITORING EVENTS</span><button class="text-button" id="clearFeed">CLEAR LOG ↗</button></div>
+          </article>
+        </section>
+
+        <section class="middle-grid">
+          <article class="panel agents-panel" id="agentsPanel">
+            <div class="panel-topline"><span class="panel-label">ACTIVE AGENTS</span><span class="panel-action">4 MODULES</span></div>
+            <div class="agent-grid">
+              <button class="agent-card" data-agent="Coding Agent"><span class="agent-symbol green">⌘</span><span><b>Coding Agent</b><small>Project generation</small></span><i class="agent-state"></i></button>
+              <button class="agent-card" data-agent="Research Agent"><span class="agent-symbol cyan">⌕</span><span><b>Research Agent</b><small>AI conversation</small></span><i class="agent-state"></i></button>
+              <button class="agent-card" data-agent="Memory Agent"><span class="agent-symbol violet">▤</span><span><b>Memory Agent</b><small>Session context</small></span><i class="agent-state"></i></button>
+              <button class="agent-card" data-agent="System Agent"><span class="agent-symbol blue">◉</span><span><b>System Agent</b><small>Device telemetry</small></span><i class="agent-state"></i></button>
+            </div>
+            <div class="panel-footnote">SELECT A MODULE TO OPEN ITS WORKSPACE <span>↗</span></div>
+          </article>
+
+          <article class="panel timeline-panel">
+            <div class="panel-topline"><span class="panel-label">MISSION TIMELINE</span><button class="text-button" id="newChatLink">NEW SESSION ↗</button></div>
+            <div class="timeline-list" id="timelineList">
+              <div class="timeline-row"><time>01</time><i class="timeline-point"></i><span><b>Secure local connection</b><small>Termux server</small></span><em>READY</em></div>
+              <div class="timeline-row"><time>02</time><i class="timeline-point"></i><span><b>Connect Gemini AI</b><small>Private API configuration</small></span><em id="timelineGemini">PENDING</em></div>
+              <div class="timeline-row"><time>03</time><i class="timeline-point"></i><span><b>Build an application</b><small>Generate source files</small></span><em>STANDBY</em></div>
+            </div>
+            <div class="panel-footnote">SESSION TASK TRACKER <span>↗</span></div>
+          </article>
+
+          <article class="panel quick-panel">
+            <div class="panel-topline"><span class="panel-label">QUICK COMMANDS</span><span class="panel-code">SHORTCUTS</span></div>
+            <div class="quick-command-list">
+              <button class="quick-command" id="quickChat"><span>◉</span> Start new chat <kbd>↗</kbd></button>
+              <button class="quick-command" id="quickBuild"><span>⌘</span> Build an application <kbd>↗</kbd></button>
+              <button class="quick-command" id="quickSystem"><span>▦</span> View system status <kbd>↗</kbd></button>
+              <button class="quick-command" id="quickTheme"><span>◈</span> Change system colour <kbd>↗</kbd></button>
+            </div>
+          </article>
+        </section>
+
+        <section class="bottom-grid" id="systemPanel">
+          <article class="panel monitor-panel">
+            <div class="panel-topline"><span class="panel-label">SYSTEM MONITOR</span><span class="panel-code">DEVICE / LIVE</span></div>
+            <div class="gauges">
+              <div class="gauge-wrap"><div class="gauge" id="cpuGauge" style="--value:0"><div><strong id="cpuValue">--</strong><small>CPU</small></div></div><span>PROCESSING</span></div>
+              <div class="gauge-wrap"><div class="gauge" id="ramGauge" style="--value:0"><div><strong id="ramValue">--</strong><small>RAM</small></div></div><span>MEMORY</span></div>
+              <div class="gauge-wrap"><div class="gauge" id="batteryGauge" style="--value:0"><div><strong id="batteryValue">--</strong><small>BATTERY</small></div></div><span>POWER</span></div>
+            </div>
+            <div class="monitor-foot"><span>TERMUX ENVIRONMENT</span><b id="uptimeValue">DEVICE DATA</b></div>
+          </article>
+
+          <article class="panel memory-panel">
+            <div class="panel-topline"><span class="panel-label">MEMORY INSIGHTS</span><span class="panel-code">SESSION</span></div>
+            <div class="memory-visual"><div class="memory-wave"><svg viewBox="0 0 280 88" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="waveLine" x1="0" x2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".15"/><stop offset=".5" stop-color="var(--accent)"/><stop offset="1" stop-color="#70e7ff" stop-opacity=".2"/></linearGradient></defs><path d="M0 62 C22 62 20 45 38 48 S61 82 80 55 S99 12 120 39 S143 75 161 47 S184 26 200 46 S223 72 241 42 S260 29 280 34" fill="none" stroke="url(#waveLine)" stroke-width="2.2"/><path d="M0 64 C22 64 20 47 38 50 S61 84 80 57 S99 14 120 41 S143 77 161 49 S184 28 200 48 S223 74 241 44 S260 31 280 36 L280 88 L0 88Z" fill="var(--accent)" opacity=".07"/></svg></div><div class="memory-number"><strong id="memoryCount">01</strong><small>ACTIVE CHAT SESSION</small></div></div>
+            <div class="memory-footer"><span><i class="tiny-led"></i> LOCAL SESSION MEMORY</span><button id="resetMemory" class="text-button">RESET ↗</button></div>
+          </article>
+
+          <article class="panel llm-panel">
+            <div class="panel-topline"><span class="panel-label">LLM STATUS</span><span class="connected-label" id="llmStatus">CHECKING</span></div>
+            <div class="provider-card active-provider"><span class="provider-icon gemini-icon">✦</span><span><b>Google Gemini</b><small id="providerModel">Model not configured</small></span><i id="providerDot" class="status-dot"></i></div>
+            <div class="provider-card"><span class="provider-icon local-icon">⌁</span><span><b>Termux Local</b><small>Local interface server</small></span><i class="status-dot online"></i></div>
+            <button class="manage-providers" id="manageProviders">MANAGE CONNECTION ↗</button>
+          </article>
+        </section>
+
+        <footer class="status-footer"><div><i class="tiny-led"></i> ALL SYSTEMS <b id="footerSystem">INITIALIZING</b></div><div class="footer-centre">J.A.R.V.I.S. <span>◆</span> PERSONAL AI INTERFACE</div><div class="footer-right">SECURE LOCAL SESSION <span>V2.0</span></div></footer>
+      </div>
+    </main>
+  </div>
+
+  <div class="bottom-dock">
+    <div class="dock-left"><span class="dock-led"></span><span>VOICE LINK <b id="voiceStatus">STANDBY</b></span></div>
+    <button class="talk-button" id="talkButton"><span class="mic-icon">🎙</span><span><b>TALK TO JARVIS</b><small>Tap to speak or open chat</small></span><span class="talk-wave"><i></i><i></i><i></i><i></i><i></i></span></button>
+    <button class="dock-text-button" id="typeButton">TYPE A MESSAGE <span>↗</span></button>
+  </div>
+
+  <section class="modal-layer" id="chatModal" aria-hidden="true">
+    <div class="modal-card chat-card">
+      <div class="modal-header"><div><div class="eyebrow">SECURE AI CHANNEL</div><h2>Talk to <em>JARVIS</em></h2></div><button class="close-button" data-close="chatModal">×</button></div>
+      <div class="chat-meta"><span class="status-dot online"></span> GEMINI CONVERSATION <span class="chat-model" id="chatModelLabel">MODEL</span><button id="speakToggle" class="mini-toggle active">VOICE REPLY ON</button></div>
+      <div class="chat-messages" id="chatMessages"><div class="message assistant-message"><span class="message-avatar">J</span><div><small>JARVIS · SYSTEM</small><p>JARVIS online. How may I assist you?</p></div></div></div>
+      <form class="chat-compose" id="chatForm"><button type="button" class="compose-mic" id="chatMic" title="Speak">🎙</button><input id="chatInput" type="text" maxlength="10000" placeholder="Send a command to JARVIS…" autocomplete="off"><button class="send-button" type="submit">SEND <span>➤</span></button></form>
+      <div class="modal-footnote">Your API key remains in Termux. Chat requests are sent to Google Gemini.</div>
+    </div>
+  </section>
+
+  <section class="modal-layer" id="builderModal" aria-hidden="true">
+    <div class="modal-card builder-card">
+      <div class="modal-header"><div><div class="eyebrow">GEMINI POWERED WORKSPACE</div><h2>Application <em>Builder</em></h2></div><button class="close-button" data-close="builderModal">×</button></div>
+      <p class="builder-description">Describe an app. JARVIS will generate its starter source files, show you the code, and save the project into your Termux home folder when you approve.</p>
+      <form id="builderForm" class="builder-form"><textarea id="appIdea" rows="3" maxlength="5000" placeholder="Example: Build a study planner with subjects, daily tasks, and a progress dashboard…"></textarea><div class="builder-controls"><span class="builder-hint">SOURCE CODE ONLY · REVIEW BEFORE RUNNING</span><button class="primary-button" id="buildButton" type="submit">✦ GENERATE PROJECT</button></div></form>
+      <div class="builder-result" id="builderResult" hidden>
+        <div class="result-heading"><div><span class="eyebrow">PROJECT GENERATED</span><h3 id="generatedName">New Project</h3><p id="generatedSummary"></p></div><button class="save-project-button" id="saveProjectButton">SAVE TO TERMUX ↧</button></div>
+        <div class="file-workspace"><div class="file-list" id="fileList"></div><pre class="code-preview"><code id="codePreview">Select a file to preview its source.</code></pre></div>
+        <div class="save-location" id="saveLocation"></div>
+      </div>
+      <div class="builder-warning"><span>ⓘ</span><span>Generated source is not automatically executed. Review files before running or installing any generated project.</span></div>
+    </div>
+  </section>
+
+  <section class="modal-layer" id="settingsModal" aria-hidden="true">
+    <div class="modal-card settings-card">
+      <div class="modal-header"><div><div class="eyebrow">LOCAL CONFIGURATION</div><h2>System <em>Settings</em></h2></div><button class="close-button" data-close="settingsModal">×</button></div>
+      <div class="settings-block"><span class="settings-icon">✦</span><div><b>Gemini API connection</b><p id="settingsGeminiState">Checking secure configuration…</p></div><span id="settingsGeminiBadge" class="settings-badge">CHECKING</span></div>
+      <div class="settings-instructions"><b>Configure or replace your Gemini API key</b><p>In Termux, stop the server with <code>CTRL + C</code>, then run:</p><pre>cd ~/jarvis-termux-upgrade
+python setup_key.py
+bash start.sh</pre><p>Your key is saved in Termux's private app storage. Do not paste it into this dashboard or share it with anyone.</p></div>
+      <div class="settings-block"><span class="settings-icon">▦</span><div><b>Project output folder</b><p id="projectsFolder">~/JARVIS_PROJECTS</p></div></div>
+      <div class="settings-block"><span class="settings-icon">◈</span><div><b>Interface colour</b><p>Choose a system accent for the holographic panels.</p><div class="color-options"><button data-color="cyan" class="color-dot color-cyan" aria-label="Cyan"></button><button data-color="blue" class="color-dot color-blue" aria-label="Blue"></button><button data-color="violet" class="color-dot color-violet" aria-label="Violet"></button><button data-color="green" class="color-dot color-green" aria-label="Green"></button><button data-color="amber" class="color-dot color-amber" aria-label="Amber"></button></div></div></div>
+    </div>
+  </section>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -4,19 +4,22 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import com.jarvis.ai.security.SecureKeyStore
 
 private val Context.jarvisDataStore by preferencesDataStore(name = "jarvis_settings")
 
 /** App-private settings storage. Nothing here is written into the APK. */
 class SettingsRepository(context: Context) {
 
-    private val store = context.applicationContext.jarvisDataStore
+    private val appContext = context.applicationContext
+    private val store = appContext.jarvisDataStore
 
-    val geminiKey: Flow<String> = store.data.map { it[KEY_GEMINI] ?: "" }
+    val geminiKey: Flow<String> = store.data.map { SecureKeyStore.load(appContext) ?: "" }
     val geminiModel: Flow<String> = store.data.map { it[KEY_MODEL] ?: DEFAULT_MODEL }
     val voiceName: Flow<String> = store.data.map { it[KEY_VOICE] ?: "" }
     val speechRate: Flow<Float> = store.data.map { it[KEY_RATE] ?: DEFAULT_RATE }
@@ -25,8 +28,15 @@ class SettingsRepository(context: Context) {
     val rememberConversation: Flow<Boolean> = store.data.map { it[KEY_REMEMBER] ?: true }
     val useNotes: Flow<Boolean> = store.data.map { it[KEY_USE_NOTES] ?: true }
 
+    /** The key is encrypted in Android Keystore; an empty value removes it. */
     suspend fun saveKey(key: String) {
-        store.edit { it[KEY_GEMINI] = key.trim() }
+        val trimmed = key.trim()
+        if (trimmed.isEmpty()) {
+            SecureKeyStore.clear(appContext)
+        } else {
+            SecureKeyStore.save(appContext, trimmed)
+        }
+        store.edit { it[KEY_GEMINI_TOUCH] = System.currentTimeMillis() }
     }
 
     suspend fun saveModel(model: String) {
@@ -61,7 +71,7 @@ class SettingsRepository(context: Context) {
         const val DEFAULT_MODEL = "gemini-2.5-flash"
         const val DEFAULT_RATE = 1.0f
         const val DEFAULT_STT = "en-IN"
-        private val KEY_GEMINI = stringPreferencesKey("gemini_api_key")
+        private val KEY_GEMINI_TOUCH = longPreferencesKey("gemini_key_touch")
         private val KEY_MODEL = stringPreferencesKey("gemini_model")
         private val KEY_VOICE = stringPreferencesKey("tts_voice")
         private val KEY_RATE = floatPreferencesKey("tts_rate")
