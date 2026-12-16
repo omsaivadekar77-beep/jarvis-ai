@@ -179,8 +179,8 @@ class LocalWebServer(private val context: Context) {
     // ---------- API routes (same names and response fields as the web page expects) ----------
 
     private fun status(): JSONObject {
-        val key = runBlocking { repository.geminiKey.first() }
-        val model = runBlocking { repository.geminiModel.first() }
+        val key = com.jarvis.ai.security.SecureKeyStore.load(context) ?: ""
+        val model = com.jarvis.ai.data.SettingsRepository.DEFAULT_MODEL
         return JSONObject()
             .put("ok", true)
             .put("gemini_configured", key.isNotBlank())
@@ -320,9 +320,9 @@ class LocalWebServer(private val context: Context) {
     // ---------- Helpers ----------
 
     private fun credentials(): Pair<String, String> {
-        val key = runBlocking { repository.geminiKey.first() }
+        val key = com.jarvis.ai.security.SecureKeyStore.load(context) ?: ""
         if (key.isBlank()) throw BadRequest("Gemini API key is not set yet. Restart JARVIS and paste your key.")
-        val model = runBlocking { repository.geminiModel.first() }
+        val model = com.jarvis.ai.data.SettingsRepository.DEFAULT_MODEL
         return key to model
     }
 
